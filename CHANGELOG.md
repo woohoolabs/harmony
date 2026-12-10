@@ -2,14 +2,15 @@
 
 ADDED:
 
+- Set a terminal PSR-15 request handler with `Harmony::setRequestHandler()` and dispatch actions with `Dispatcher`.
 - Accept a response factory closure for a fresh PSR-7 body on each request.
 - Test on PHP 8.5 and 8.6 with PHPUnit 13.
 
 CHANGED:
 
+- Use `Dispatcher` outside Harmony. The legacy `DispatcherMiddleware` adapter now requires a Harmony pipeline.
 - Resume the parent pipeline after conditional middleware without copying the remaining entries.
 - Update the development tools and check dispatcher response types.
-
 
 REMOVED:
 
@@ -17,6 +18,7 @@ DEPRECATED:
 
 FIXED:
 
+- Skip controller dispatch when middleware returns early, even when registered after `DispatcherMiddleware`.
 - Restart the middleware pipeline for each request. `getRequest()` on the original instance retains the configured request.
 - Throw `DispatcherException` for malformed actions, missing services and non-callable controllers.
 

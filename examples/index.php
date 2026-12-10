@@ -10,11 +10,11 @@ use Laminas\Diactoros\ServerRequestFactory;
 use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Examples\Controller\GetBookAction;
 use WoohooLabs\Harmony\Examples\Controller\UserController;
 use WoohooLabs\Harmony\Examples\Middleware\ExceptionHandlerMiddleware;
 use WoohooLabs\Harmony\Harmony;
-use WoohooLabs\Harmony\Middleware\DispatcherMiddleware;
 use WoohooLabs\Harmony\Middleware\FastRouteMiddleware;
 use WoohooLabs\Harmony\Middleware\LaminasEmitterMiddleware;
 
@@ -33,12 +33,12 @@ $router = simpleDispatcher(static function (RouteCollector $r) {
 });
 
 // Instantiating the framework
-$harmony = new Harmony(ServerRequestFactory::fromGlobals(), new Response());
+$harmony = new Harmony(ServerRequestFactory::fromGlobals(), static fn (): ResponseInterface => new Response());
 
 // Stacking up middleware
 $harmony
     ->addMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
     ->addMiddleware(new ExceptionHandlerMiddleware(new Response()))
     ->addMiddleware(new FastRouteMiddleware($router))
-    ->addMiddleware(new DispatcherMiddleware())
+    ->setRequestHandler(static fn (ResponseInterface $response): Dispatcher => new Dispatcher($response))
     ->run();

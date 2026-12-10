@@ -27,6 +27,8 @@ class Harmony implements RequestHandlerInterface
     protected int $currentMiddleware = 0;
     /** @var list<array{list<Entry>, int}> */
     private array $parents = [];
+    /** @var RequestHandlerInterface|Closure(ResponseInterface): RequestHandlerInterface|null */
+    private RequestHandlerInterface|Closure|null $requestHandler = null;
 
     /**
      * @param ResponseInterface|Closure(): ResponseInterface $response Provide a factory for a fresh response body per request.
@@ -54,7 +56,12 @@ class Harmony implements RequestHandlerInterface
             $entry = $next->middleware[$next->currentMiddleware] ?? null;
             if ($entry === null) {
                 if ($next->parents === []) {
-                    return $response;
+                    $handler = $next->requestHandler;
+                    if ($handler instanceof Closure) {
+                        $handler = $handler($response);
+                    }
+
+                    return $handler?->handle($request) ?? $response;
                 }
 
                 [$next->middleware, $next->currentMiddleware] = array_pop($next->parents);
@@ -74,6 +81,16 @@ class Harmony implements RequestHandlerInterface
                 $entry["callback"]($next, $request);
             }
         }
+    }
+
+    /**
+     * @param RequestHandlerInterface|Closure(ResponseInterface): RequestHandlerInterface $handler
+     */
+    public function setRequestHandler(RequestHandlerInterface|Closure $handler): Harmony
+    {
+        $this->requestHandler = $handler;
+
+        return $this;
     }
 
     public function getRequest(): ServerRequestInterface

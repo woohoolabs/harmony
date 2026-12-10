@@ -8,10 +8,12 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use stdClass;
 use WoohooLabs\Harmony\Container\BasicContainer;
 use WoohooLabs\Harmony\Container\BasicContainerNotFoundException;
+use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Exception\DispatcherException;
 use WoohooLabs\Harmony\Harmony;
 use WoohooLabs\Harmony\Middleware\DispatcherMiddleware;
@@ -53,7 +55,55 @@ class DispatcherMiddlewareTest extends TestCase
         $middleware->process($harmony->getRequest(), $harmony);
     }
 
+    #[TestWith([200])]
+    #[TestWith([302])]
+    #[TestWith([401])]
+    public function testEarlyResponsePreventsDispatchRegardlessOfStatus(int $status): void
+    {
+        $harmony = $this->createHarmonyWithAction(static function (): never {
+            self::fail("A short-circuited request must not execute its action.");
+        });
+        $harmony->addMiddleware(new DispatcherMiddleware());
+        $harmony->addMiddleware(new class ($status) implements MiddlewareInterface {
+            public function __construct(
+                private readonly int $status
+            ) {
+            }
+
+            public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+            {
+                return (new DummyResponse())->withStatus($this->status);
+            }
+        });
+
+        $this->assertSame($status, $harmony->run()->getStatusCode());
+    }
+
+    public function testTerminalHandlerReceivesTheRequestAfterAllMiddleware(): void
+    {
+        $harmony = new Harmony(new DummyServerRequest(), new DummyResponse());
+        $harmony->setRequestHandler(new Dispatcher(new DummyResponse(), actionAttributeName: "route"));
+        $harmony->addMiddleware(new class implements MiddlewareInterface {
+            public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+            {
+                $action = static fn (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface => $response->withStatus(201);
+
+                return $handler->handle($request->withAttribute("route", $action));
+            }
+        });
+
+        $this->assertSame(201, $harmony->run()->getStatusCode());
+    }
+
     public function testExceptionWhenNoAction(): void
+    {
+        $this->expectException(DispatcherException::class);
+        $this->expectExceptionMessage("must resolve to a callable action");
+
+        (new Dispatcher(new DummyResponse()))->handle(new DummyServerRequest());
+    }
+
+    public function testAdapterRequiresAHarmonyPipeline(): void
     {
         $middleware = new DispatcherMiddleware();
 
