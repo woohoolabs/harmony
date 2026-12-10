@@ -67,6 +67,17 @@ class DispatcherMiddlewareTest extends TestCase
         );
     }
 
+    public function testExceptionWhenActionDoesNotReturnAResponse(): void
+    {
+        $request = (new DummyServerRequest())->withAttribute("__action", static fn (): string => "invalid response");
+        $middleware = new DispatcherMiddleware();
+
+        $this->expectException(DispatcherException::class);
+        $this->expectExceptionMessage("The dispatched action must return a PSR-7 response.");
+
+        $middleware->process($request, new Harmony($request, new DummyResponse()));
+    }
+
     public function testDispatchArrayCallable(): void
     {
         $request = new DummyServerRequest();
