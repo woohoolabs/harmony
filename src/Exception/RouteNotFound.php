@@ -8,11 +8,9 @@ use Exception;
 
 class RouteNotFound extends Exception
 {
-    protected string $route;
-
-    public function __construct(string $route)
-    {
-        $this->route = $route;
+    public function __construct(
+        protected readonly string $route
+    ) {
         parent::__construct("Route '" . $route . "' can not be found!");
     }
 

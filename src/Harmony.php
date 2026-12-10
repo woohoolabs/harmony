@@ -4,148 +4,97 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony;
 
+use Psr\Container\ContainerInterface;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use WoohooLabs\Harmony\Condition\ConditionInterface;
-
-use function array_key_exists;
-use function assert;
-use function count;
+use WoohooLabs\Harmony\Exception\DispatcherException;
 
 /**
- * @phpstan-type ConditionCallback callable(Harmony, ServerRequestInterface): mixed
+ * @phpstan-type ConditionCallback callable(Harmony, ServerRequestInterface): Harmony
+ * @phpstan-type Entry array{id: string|null, middleware: MiddlewareInterface}|array{condition: ConditionInterface, callback: ConditionCallback}
  */
-class Harmony implements RequestHandlerInterface
+final class Harmony implements RequestHandlerInterface
 {
-    protected ServerRequestInterface $request;
-    protected ResponseInterface $response;
-    /** @var array<int, array{id: string|null, condition?: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface}> */
-    protected array $middleware = [];
-    protected int $currentMiddleware = -1;
+    /** @var list<Entry> */
+    private array $middleware = [];
+    private int $position = 0;
 
-    public function __construct(ServerRequestInterface $request, ResponseInterface $response)
-    {
-        $this->request = $request;
-        $this->response = $response;
+    public function __construct(
+        private RequestHandlerInterface|ResponseFactoryInterface $requestHandler
+    ) {
     }
 
-    public function run(): ResponseInterface
-    {
-        return $this->handle($this->request);
-    }
-
-    /**
-     * @internal
-     */
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $this->request = $request;
-        $this->currentMiddleware++;
+        // Give each downstream handler its own position, even when middleware retries a request.
+        $next = clone $this;
+        while (isset($next->middleware[$next->position])) {
+            $entry = $next->middleware[$next->position++];
+            if (isset($entry["middleware"])) {
+                return $entry["middleware"]->process($request, $next);
+            }
 
-        // Stop if there isn't any executable middleware remaining
-        if (array_key_exists($this->currentMiddleware, $this->middleware) === false) {
-            return $this->response;
+            if ($entry["condition"]->evaluate($request)) {
+                // Delegating from the branch resumes this pipeline with the updated request.
+                $branch = $entry["callback"](new self($next), $request);
+
+                return $branch->handle($request);
+            }
         }
 
-        // Execute the next condition or middleware
-        if (array_key_exists("condition", $this->middleware[$this->currentMiddleware])) {
-            $this->executeCondition($this->middleware[$this->currentMiddleware]);
-        } else {
-            $this->executeMiddleware($this->middleware[$this->currentMiddleware]);
-        }
-
-        return $this->response;
-    }
-
-    public function getRequest(): ServerRequestInterface
-    {
-        return $this->request;
+        return $this->requestHandler instanceof RequestHandlerInterface
+            ? $this->requestHandler->handle($request)
+            : $this->requestHandler->createResponse();
     }
 
     public function getMiddleware(string $id): ?MiddlewareInterface
     {
-        $position = $this->findMiddleware($id);
-        if ($position === null) {
-            return null;
-        }
-
-        return $this->middleware[$position]["middleware"] ?? null;
-    }
-
-    public function addMiddleware(MiddlewareInterface $middleware, ?string $id = null): Harmony
-    {
-        $this->middleware[] = [
-            "id" => $id,
-            "middleware" => $middleware,
-        ];
-
-        return $this;
-    }
-
-    /**
-     * @param ConditionCallback $callableOnSuccess
-     */
-    public function addCondition(ConditionInterface $condition, callable $callableOnSuccess): Harmony
-    {
-        $this->middleware[] = [
-            "id" => null,
-            "condition" => $condition,
-            "callback" => $callableOnSuccess,
-        ];
-
-        return $this;
-    }
-
-    protected function findMiddleware(string $id): ?int
-    {
-        foreach ($this->middleware as $k => $middleware) {
-            if ($middleware["id"] === $id) {
-                return $k;
+        foreach ($this->middleware as $entry) {
+            if (isset($entry["middleware"]) && $entry["id"] === $id) {
+                return $entry["middleware"];
             }
         }
 
         return null;
     }
 
-    /**
-     * @param array{id: string|null, condition?: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface} $middlewareArray
-     */
-    protected function executeMiddleware(array $middlewareArray): void
+    public function withMiddleware(MiddlewareInterface $middleware, ?string $id = null): self
     {
-        $middleware = $middlewareArray["middleware"] ?? null;
-        assert($middleware !== null);
+        $pipeline = clone $this;
+        $pipeline->middleware[] = ["id" => $id, "middleware" => $middleware];
 
-        $this->response = $middleware->process($this->request, $this);
+        return $pipeline;
     }
 
     /**
-     * @param array{id: string|null, condition: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface} $conditionArray
+     * @param ConditionCallback $callableOnSuccess
      */
-    protected function executeCondition(array $conditionArray): void
+    public function withCondition(ConditionInterface $condition, callable $callableOnSuccess): self
     {
-        $condition = $conditionArray["condition"];
-        $callable = $conditionArray["callback"] ?? null;
-        assert($callable !== null);
+        $pipeline = clone $this;
+        $pipeline->middleware[] = ["condition" => $condition, "callback" => $callableOnSuccess];
 
-        if ($condition->evaluate($this->request, $this->response) === false) {
-            $this->handle($this->request);
+        return $pipeline;
+    }
 
-            return;
+    /**
+     * @internal Used only by the deprecated DispatcherMiddleware adapter.
+     */
+    public function withDispatcher(ContainerInterface $container, string $actionAttributeName): self
+    {
+        $pipeline = clone $this;
+        if ($this->requestHandler instanceof self) {
+            $pipeline->requestHandler = $this->requestHandler->withDispatcher($container, $actionAttributeName);
+        } elseif ($this->requestHandler instanceof ResponseFactoryInterface) {
+            $pipeline->requestHandler = new Dispatcher($this->requestHandler, $container, $actionAttributeName);
+        } else {
+            throw new DispatcherException("DispatcherMiddleware cannot replace an explicit request handler.");
         }
 
-        //When the Condition evaluates to true: instantiate a new/branched Harmony instance to process the conditional Middleware
-        $harmony = new Harmony($this->request, $this->response);
-        $callable($harmony, $this->request);
-
-        //Add remaining Middleware of the current Harmony instance to the new/branched Harmony instance and run it
-        for ($i = $this->currentMiddleware + 1; $i < count($this->middleware); $i++) {
-            $harmony->middleware[] = $this->middleware[$i];
-        }
-        $harmony->run();
-
-        $this->request = $harmony->request;
-        $this->response = $harmony->response;
+        return $pipeline;
     }
 }

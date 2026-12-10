@@ -4,28 +4,24 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Condition;
 
-use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
-use function strpos;
+use function str_starts_with;
 
 class PathPrefixCondition implements ConditionInterface
 {
-    /** @var string[] */
-    protected array $pathPrefixes = [];
-
     /**
      * @param string[] $pathPrefixes
      */
-    public function __construct(array $pathPrefixes)
-    {
-        $this->pathPrefixes = $pathPrefixes;
+    public function __construct(
+        protected readonly array $pathPrefixes
+    ) {
     }
 
-    public function evaluate(ServerRequestInterface $request, ResponseInterface $response): bool
+    public function evaluate(ServerRequestInterface $request): bool
     {
         foreach ($this->pathPrefixes as $pathPrefix) {
-            if (strpos($request->getUri()->getPath(), $pathPrefix) === 0) {
+            if (str_starts_with($request->getUri()->getPath(), $pathPrefix)) {
                 return true;
             }
         }

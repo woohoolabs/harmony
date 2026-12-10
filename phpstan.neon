@@ -13,11 +13,6 @@ parameters:
     exceptions:
         check:
             throwTypeCovariance: true
-    ignoreErrors:
-        -
-            message: '#^Variable method call on mixed\.$#'
-            path: src/Middleware/DispatcherMiddleware.php
-        - '#^Dynamic call to static method PHPUnit\\Framework\\.*$#'
 
 includes:
     - vendor/phpstan/phpstan/conf/bleedingEdge.neon

@@ -7,7 +7,6 @@ namespace WoohooLabs\Harmony\Tests\Condition;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use WoohooLabs\Harmony\Condition\HttpMethodCondition;
-use WoohooLabs\Harmony\Tests\Utils\Psr7\DummyResponse;
 
 class HttpMethodConditionTest extends TestCase
 {
@@ -16,7 +15,7 @@ class HttpMethodConditionTest extends TestCase
         $request = $this->createRequestWithMethod("POST");
         $condition = new HttpMethodCondition(["POST"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertTrue($result);
     }
@@ -26,14 +25,14 @@ class HttpMethodConditionTest extends TestCase
         $request = $this->createRequestWithMethod("GET");
         $condition = new HttpMethodCondition(["POST"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertFalse($result);
     }
 
     private function createRequestWithMethod(string $method): ServerRequestInterface
     {
-        $request = $this->createStub(ServerRequestInterface::class);
+        $request = self::createStub(ServerRequestInterface::class);
         $request->method("getMethod")->willReturn($method);
 
         return $request;

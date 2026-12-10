@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "000387ffad9e31a41159f412a23ab308",
+    "content-hash": "f425551b3c2f716c30c840d146adc326",
     "packages": [
         {
             "name": "laminas/laminas-diactoros",
@@ -970,6 +970,7 @@
                     "bootstrap.php"
                 ]
             },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],

@@ -5,16 +5,16 @@ declare(strict_types=1);
 require_once "../vendor/autoload.php";
 
 use FastRoute\RouteCollector;
-use Laminas\Diactoros\Response;
+use Laminas\Diactoros\ResponseFactory;
 use Laminas\Diactoros\ServerRequestFactory;
 use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Examples\Controller\GetBookAction;
 use WoohooLabs\Harmony\Examples\Controller\UserController;
 use WoohooLabs\Harmony\Examples\Middleware\ExceptionHandlerMiddleware;
 use WoohooLabs\Harmony\Harmony;
-use WoohooLabs\Harmony\Middleware\DispatcherMiddleware;
 use WoohooLabs\Harmony\Middleware\FastRouteMiddleware;
 use WoohooLabs\Harmony\Middleware\LaminasEmitterMiddleware;
 
@@ -32,13 +32,10 @@ $router = simpleDispatcher(static function (RouteCollector $r) {
     $r->addRoute("GET", "/books/{id}", GetBookAction::class);
 });
 
-// Instantiating the framework
-$harmony = new Harmony(ServerRequestFactory::fromGlobals(), new Response());
+$responseFactory = new ResponseFactory();
+$harmony = (new Harmony(new Dispatcher($responseFactory)))
+    ->withMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
+    ->withMiddleware(new ExceptionHandlerMiddleware($responseFactory))
+    ->withMiddleware(new FastRouteMiddleware($router));
 
-// Stacking up middleware
-$harmony
-    ->addMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
-    ->addMiddleware(new ExceptionHandlerMiddleware(new Response()))
-    ->addMiddleware(new FastRouteMiddleware($router))
-    ->addMiddleware(new DispatcherMiddleware())
-    ->run();
+$harmony->handle(ServerRequestFactory::fromGlobals());
