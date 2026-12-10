@@ -321,6 +321,33 @@ class HarmonyTest extends TestCase
         $this->assertTrue($middleware->isInvoked());
     }
 
+    public function testNestedBranchesResumeWithTheUpdatedRequest(): void
+    {
+        $request = new ServerRequest([], [], "/", "GET");
+        $harmony = new Harmony($request, new Response());
+        $harmony->addCondition(new StubCondition(true), static function (Harmony $branch): void {
+            $branch->addCondition(new StubCondition(true), static function (Harmony $nested): void {
+                $nested->addMiddleware(new class implements MiddlewareInterface {
+                    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+                    {
+                        return $handler->handle($request->withMethod("POST"));
+                    }
+                });
+            });
+            $branch->addMiddleware(new HeaderMiddleware("X-Branch", "yes"));
+        });
+        $harmony->addCondition(new HttpMethodCondition(["POST"]), static function (Harmony $branch, ServerRequestInterface $request): void {
+            $branch->addMiddleware(new HeaderMiddleware("X-Method", $request->getMethod()));
+        });
+        $harmony->addMiddleware(new HeaderMiddleware("X-Parent", "yes"));
+
+        $response = $harmony->run();
+
+        $this->assertSame("yes", $response->getHeaderLine("X-Branch"));
+        $this->assertSame("POST", $response->getHeaderLine("X-Method"));
+        $this->assertSame("yes", $response->getHeaderLine("X-Parent"));
+    }
+
     public function testGetNonExistentMiddleware(): void
     {
         $harmony = $this->createHarmony();

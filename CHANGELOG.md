@@ -7,6 +7,7 @@ ADDED:
 
 CHANGED:
 
+- Resume the parent pipeline after conditional middleware without copying the remaining entries.
 - Update the development tools and check dispatcher response types.
 
 
