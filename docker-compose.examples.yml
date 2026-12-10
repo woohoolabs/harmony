@@ -1,8 +1,6 @@
-version: '2'
-
 services:
     harmony-examples-nginx:
-        image: nginx:1.25-alpine
+        image: nginx:1.30.8-alpine
         container_name: harmony-examples-nginx
         networks:
         - harmony-examples
@@ -18,7 +16,7 @@ services:
 
     harmony-examples-php-fpm:
         container_name: harmony-examples-php-fpm
-        image: php:8-2-fpm
+        image: php:8.5-fpm
         networks:
         - harmony-examples
         volumes:

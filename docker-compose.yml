@@ -1,9 +1,8 @@
-version: '2'
-
 services:
     harmony-php:
         container_name: harmony-php
-        image: php:8.2-cli
+        image: php:8.5-cli
         volumes:
             - .:/var/www
-        command: /bin/sh -c "cd /var/www; php vendor/bin/phpunit"
+        working_dir: /var/www
+        command: php vendor/bin/phpunit
