@@ -86,7 +86,7 @@ which is supported by various containers out of the box.
 
 ### Middleware interface design
 
-Woohoo Labs. Harmony's middleware interface design is based on the the
+Woohoo Labs. Harmony's middleware interface design is based on the
 [PSR-15](https://www.php-fig.org/psr/psr-15/) de-facto standard.
 
 If you want to learn about the specifics of this style, please refer to the following articles which describe the
@@ -133,7 +133,7 @@ $ composer require laminas/laminas-httphandlerrunner # LaminasEmitterMiddleware 
 
 ## Basic Usage
 
-### Define your endpoints:
+### Define your endpoints
 
 The following example applies only if you use the
 [default dispatcher middleware](https://github.com/woohoolabs/harmony/blob/master/src/Middleware/DispatcherMiddleware.php).
@@ -169,7 +169,7 @@ class UserController
 }
 ```
 
-### Define your routes:
+### Define your routes
 
 The following example applies only if you use the
 [default router middleware](https://github.com/woohoolabs/harmony/blob/master/src/Middleware/FastRouteMiddleware.php)
@@ -181,11 +181,14 @@ Let's add the routes for the aforementioned endpoints to FastRoute:
 
 ```php
 use App\Controllers\UserController;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 $router = FastRoute\simpleDispatcher(function (FastRoute\RouteCollector $r) {
     // An anonymous function endpoint
-    $r->addRoute("GET", "/me", function (ServerRequestInterface $request, ResponseInterface $response) {
-            // ...
+    $r->addRoute("GET", "/me", static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
+        // ...
+        return $response;
     });
 
     // Class method endpoints
@@ -194,7 +197,7 @@ $router = FastRoute\simpleDispatcher(function (FastRoute\RouteCollector $r) {
 });
 ```
 
-### Finally, launch the app:
+### Finally, launch the app
 
 ```php
 use Laminas\Diactoros\Response;
@@ -215,7 +218,7 @@ $harmony
 
 You have to register all the prior middleware in order for the framework to function properly:
 - `LaminasEmitterMiddleware` sends the response to the ether via [laminas-httphandlerrunner](https://github.com/laminas/laminas-httphandlerrunner)
-- `FastRouteMiddleware` takes care of routing (`$router`  was configured in the previous step)
+- `FastRouteMiddleware` takes care of routing (`$router` was configured in the previous step)
 - `DispatcherMiddleware` dispatches a controller which belongs to the request's current route
 
 Note that there is a second optional argument of `Harmony::addMiddleware()` with which you can define the ID of a
@@ -232,7 +235,7 @@ Most of the time, you will define your endpoints (~controller actions) as regula
 section about the default router:
 
 ```php
-$router->addRoute("GET", "/users/me", [\App\Controllers\UserController::class, "getMe"]);
+$r->addRoute("GET", "/users/me", [\App\Controllers\UserController::class, "getMe"]);
 ```
 
 Nowadays, there is an increasing popularity of controllers containing only one action. In this case it is a general
@@ -240,7 +243,7 @@ practice to implement the `__invoke()` magic method. When following this school 
 simplified as seen below:
 
 ```php
-$router->addRoute("GET", "/users/me", \App\Controllers\GetMe::class);
+$r->addRoute("GET", "/users/me", \App\Controllers\GetMe::class);
 ```
 
 Note: In case you use a different router or dispatcher than the default ones, please make sure if the feature is available
@@ -310,7 +313,7 @@ class LoggerMiddleware implements MiddlewareInterface
 And when you are ready, attach it to Harmony:
 
 ```php
-$harmony->addMiddleware(new LoggerMiddleware(new Logger()));
+$harmony->addMiddleware(new LoggerMiddleware($logger));
 ```
 
 What to do if you do not want to invoke the remaining middleware (possibly because of an error)? Then you can simply
@@ -350,7 +353,7 @@ class AuthenticationMiddleware implements MiddlewareInterface
 Then
 
 ```php
-$harmony->addMiddleware(new AuthenticationMiddleware("123"), new Response());
+$harmony->addMiddleware(new AuthenticationMiddleware("123", new Response()));
 ```
 
 ### Defining conditions
@@ -391,7 +394,7 @@ class AuthenticationMiddleware implements MiddlewareInterface
 
         // Return Error 401 "Unauthorized" if authentication fails
         if ($this->authenticator->authenticate($request) === false) {
-            return $this->errorResponsePrototype->withStatusCode(401);
+            return $this->errorResponsePrototype->withStatus(401);
         }
 
         // Invoke the remaining middleware otherwise
@@ -417,7 +420,7 @@ you can utilize the built-in `PathPrefixCondition`. You only have to attach it t
 $harmony->addCondition(
     new PathPrefixCondition(["/users"]),
     static function (Harmony $harmony) {
-        $harmony->addMiddleware(new AuthenticationMiddleware(new ApiKeyAuthenticator("123")));
+        $harmony->addMiddleware(new AuthenticationMiddleware("123", new Response()));
     }
 );
 ```
@@ -440,7 +443,7 @@ Evaluates to true if the current HTTP method matches any of the allowed HTTP met
 ## Examples
 
 If you want to see a really basic application structure in action, have a look at the
-[examples](https://github.com/woohoolabs/harmony/tree/master/examples). If `docker-compose` and `make` is available on your system,
+[examples](https://github.com/woohoolabs/harmony/tree/master/examples). If `docker-compose` and `make` are available on your system,
 then run the following commands in order to try out the example app:
 
 ```bash
@@ -460,7 +463,7 @@ Example URIs:
 - `GET /users/1`
 - `GET /me`
 
-When you finished your work, simply stop the webserver:
+When you have finished your work, simply stop the webserver:
 
 ```bash
 make down
@@ -481,8 +484,8 @@ Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed re
 
 Harmony has a PHPUnit test suite. To run the tests, run the following command from the project folder:
 
-``` bash
-$ phpunit
+```bash
+vendor/bin/phpunit
 ```
 
 Additionally, you may run `docker-compose up` or `make test` to execute the tests.
@@ -506,7 +509,7 @@ The MIT License (MIT). Please see the [License File](LICENSE) for more informati
 
 [ico-version]: https://img.shields.io/packagist/v/woohoolabs/harmony.svg
 [ico-license]: https://img.shields.io/badge/license-MIT-brightgreen.svg
-[ico-build]: https://img.shields.io/github/workflow/status/woohoolabs/harmony/Continuous%20Integration
+[ico-build]: https://github.com/woohoolabs/harmony/actions/workflows/continuous-integration.yml/badge.svg
 [ico-coverage]: https://img.shields.io/codecov/c/github/woohoolabs/harmony
 [ico-code-quality]: https://img.shields.io/scrutinizer/g/woohoolabs/harmony.svg
 [ico-downloads]: https://img.shields.io/packagist/dt/woohoolabs/harmony.svg
