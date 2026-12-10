@@ -65,6 +65,7 @@ class FastRouteMiddleware implements MiddlewareInterface
             throw $this->createFastRouteException();
         }
 
+        /** @var array{0: int, 1: mixed, 2: array<string, string>} $route */
         $route = $this->fastRoute->dispatch($request->getMethod(), $request->getUri()->getPath());
 
         if ($route[0] === Dispatcher::NOT_FOUND) {

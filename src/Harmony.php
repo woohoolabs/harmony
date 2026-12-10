@@ -14,11 +14,14 @@ use function array_key_exists;
 use function assert;
 use function count;
 
+/**
+ * @phpstan-type ConditionCallback callable(Harmony, ServerRequestInterface): mixed
+ */
 class Harmony implements RequestHandlerInterface
 {
     protected ServerRequestInterface $request;
     protected ResponseInterface $response;
-    /** @var array<int, array{id: string|null, condition?: ConditionInterface, callback?: callable, middleware?: MiddlewareInterface}> */
+    /** @var array<int, array{id: string|null, condition?: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface}> */
     protected array $middleware = [];
     protected int $currentMiddleware = -1;
 
@@ -81,6 +84,9 @@ class Harmony implements RequestHandlerInterface
         return $this;
     }
 
+    /**
+     * @param ConditionCallback $callableOnSuccess
+     */
     public function addCondition(ConditionInterface $condition, callable $callableOnSuccess): Harmony
     {
         $this->middleware[] = [
@@ -104,7 +110,7 @@ class Harmony implements RequestHandlerInterface
     }
 
     /**
-     * @param array{id: string|null, condition?: ConditionInterface, callback?: callable, middleware?: MiddlewareInterface} $middlewareArray
+     * @param array{id: string|null, condition?: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface} $middlewareArray
      */
     protected function executeMiddleware(array $middlewareArray): void
     {
@@ -115,7 +121,7 @@ class Harmony implements RequestHandlerInterface
     }
 
     /**
-     * @param array{id: string|null, condition: ConditionInterface, callback?: callable, middleware?: MiddlewareInterface} $conditionArray
+     * @param array{id: string|null, condition: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface} $conditionArray
      */
     protected function executeCondition(array $conditionArray): void
     {

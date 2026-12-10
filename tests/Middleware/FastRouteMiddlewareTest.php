@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WoohooLabs\Harmony\Tests\Middleware;
 
 use FastRoute\Dispatcher;
+use Laminas\Diactoros\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use WoohooLabs\Harmony\Exception\FastRouteException;
 use WoohooLabs\Harmony\Exception\MethodNotAllowed;
@@ -50,19 +51,25 @@ class FastRouteMiddlewareTest extends TestCase
         $harmony = $this->createHarmony();
         $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::NOT_FOUND]));
 
-        $this->expectException(RouteNotFound::class);
-
-        $middleware->process($harmony->getRequest(), $harmony);
+        try {
+            $middleware->process(new ServerRequest([], [], "/missing", "GET"), $harmony);
+            $this->fail("Expected a missing route.");
+        } catch (RouteNotFound $exception) {
+            $this->assertSame("/missing", $exception->getRoute());
+        }
     }
 
     public function testProcessMethodNotAllowed(): void
     {
         $harmony = $this->createHarmony();
-        $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::METHOD_NOT_ALLOWED]));
+        $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::METHOD_NOT_ALLOWED, ["GET"]]));
 
-        $this->expectException(MethodNotAllowed::class);
-
-        $middleware->process($harmony->getRequest(), $harmony);
+        try {
+            $middleware->process(new ServerRequest([], [], "/users", "POST"), $harmony);
+            $this->fail("Expected a disallowed method.");
+        } catch (MethodNotAllowed $exception) {
+            $this->assertSame("POST", $exception->getMethod());
+        }
     }
 
     public function testProcessWhenNull(): void
@@ -83,6 +90,20 @@ class FastRouteMiddlewareTest extends TestCase
         $middleware->process($harmony->getRequest(), $harmony);
 
         $this->assertEquals([DummyController::class, "dummyAction"], $harmony->getRequest()->getAttribute("__action"));
+    }
+
+    public function testCustomActionAttributeIsUsedWhenRouting(): void
+    {
+        $harmony = $this->createHarmony();
+        $action = [DummyController::class, "dummyAction"];
+        $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::FOUND, $action, []]));
+        $middleware->setActionAttributeName("handler");
+
+        $middleware->process($harmony->getRequest(), $harmony);
+
+        $this->assertSame("handler", $middleware->getActionAttributeName());
+        $this->assertSame($action, $harmony->getRequest()->getAttribute("handler"));
+        $this->assertNull($harmony->getRequest()->getAttribute("__action"));
     }
 
     public function testProcessAttributesPassed(): void

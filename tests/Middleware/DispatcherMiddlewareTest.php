@@ -32,7 +32,7 @@ class DispatcherMiddlewareTest extends TestCase
 
         $response = $middleware->process($harmony->getRequest(), $harmony);
 
-        $this->assertEquals(404, $response->getStatusCode());
+        $this->assertSame(404, $response->getStatusCode());
     }
 
     public function testCallNextMiddleware(): void
@@ -65,6 +65,17 @@ class DispatcherMiddlewareTest extends TestCase
                 }
             }
         );
+    }
+
+    public function testExceptionWhenActionDoesNotReturnAResponse(): void
+    {
+        $request = (new DummyServerRequest())->withAttribute("__action", static fn (): string => "invalid response");
+        $middleware = new DispatcherMiddleware();
+
+        $this->expectException(DispatcherException::class);
+        $this->expectExceptionMessage("The dispatched action must return a PSR-7 response.");
+
+        $middleware->process($request, new Harmony($request, new DummyResponse()));
     }
 
     public function testDispatchArrayCallable(): void
@@ -127,7 +138,7 @@ class DispatcherMiddlewareTest extends TestCase
 
         $attributeName = $middleware->getActionAttributeName();
 
-        $this->assertEquals("__action", $attributeName);
+        $this->assertSame("__action", $attributeName);
     }
 
     public function testGetHandlerAttribute(): void
@@ -136,9 +147,12 @@ class DispatcherMiddlewareTest extends TestCase
 
         $middleware->setActionAttributeName("action");
 
-        $this->assertEquals("action", $middleware->getActionAttributeName());
+        $this->assertSame("action", $middleware->getActionAttributeName());
     }
 
+    /**
+     * @param callable(ServerRequestInterface, ResponseInterface): ResponseInterface $callable
+     */
     protected function createHarmonyWithAction(callable $callable, string $attributeName = "__action"): Harmony
     {
         $request = new DummyServerRequest();

@@ -1,6 +1,18 @@
 parameters:
     bootstrapFiles:
         - vendor/autoload.php
+    checkBenevolentUnionTypes: true
+    checkMissingCallableSignature: true
+    checkUninitializedProperties: true
+    checkTooWideParameterOutInProtectedAndPublicMethods: true
+    reportPossiblyNonexistentConstantArrayOffset: true
+    reportAnyTypeWideningInVarTag: true
+    reportIgnoresWithoutComments: true
+    reportAlwaysTrueInLastCondition: true
+    rememberPossiblyImpureFunctionValues: false
+    exceptions:
+        check:
+            throwTypeCovariance: true
     ignoreErrors:
         -
             message: '#^Variable method call on mixed\.$#'

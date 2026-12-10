@@ -1,4 +1,21 @@
-## 8.1.0 - unreleased
+## 8.2.0 - unreleased
+
+ADDED:
+
+- Test on PHP 8.5 and 8.6 with PHPUnit 13.
+
+CHANGED:
+
+- Update the development tools and check dispatcher response types.
+
+
+REMOVED:
+
+DEPRECATED:
+
+FIXED:
+
+## 8.1.0 - 2024-10-01
 
 ADDED:
 

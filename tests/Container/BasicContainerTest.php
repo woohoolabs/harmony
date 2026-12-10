@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace WoohooLabs\Harmony\Tests\Container;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use WoohooLabs\Harmony\Container\BasicContainer;
+use WoohooLabs\Harmony\Container\BasicContainerException;
 use WoohooLabs\Harmony\Container\BasicContainerNotFoundException;
 use WoohooLabs\Harmony\Tests\Utils\Controller\DummyController;
 
@@ -20,6 +22,15 @@ class BasicContainerTest extends TestCase
 
         $this->assertTrue($hasController);
         $this->assertInstanceOf(DummyController::class, $getController);
+    }
+
+    public function testConstructorFailureIsWrappedInAContainerException(): void
+    {
+        $container = new BasicContainer();
+
+        $this->expectException(BasicContainerException::class);
+
+        $container->get(ReflectionClass::class);
     }
 
     public function testHasNotExistingClass(): void

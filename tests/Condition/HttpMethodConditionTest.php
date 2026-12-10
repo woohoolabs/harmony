@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Tests\Condition;
 
-use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use WoohooLabs\Harmony\Condition\HttpMethodCondition;
@@ -34,8 +33,7 @@ class HttpMethodConditionTest extends TestCase
 
     private function createRequestWithMethod(string $method): ServerRequestInterface
     {
-        /** @var ServerRequestInterface|MockObject $request */
-        $request = $this->getMockBuilder(ServerRequestInterface::class)->getMock();
+        $request = $this->createStub(ServerRequestInterface::class);
         $request->method("getMethod")->willReturn($method);
 
         return $request;
