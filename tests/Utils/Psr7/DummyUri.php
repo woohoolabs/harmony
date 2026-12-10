@@ -354,8 +354,6 @@ class DummyUri implements UriInterface
      * - If a fragment is present, it MUST be prefixed by "#".
      *
      * @see https://tools.ietf.org/html/rfc3986#section-4.1
-     *
-     * @return string
      */
     public function __toString(): string
     {

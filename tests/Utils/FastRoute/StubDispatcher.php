@@ -32,7 +32,7 @@ class StubDispatcher implements Dispatcher
      * @param string $uri
      * @return array<int, mixed>
      */
-    public function dispatch($httpMethod, $uri): array
+    public function dispatch(mixed $httpMethod, mixed $uri): array
     {
         return $this->routeInfo;
     }

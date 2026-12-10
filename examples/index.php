@@ -21,8 +21,8 @@ use WoohooLabs\Harmony\Middleware\LaminasEmitterMiddleware;
 use function FastRoute\simpleDispatcher;
 
 // Initializing the router
-$router = simpleDispatcher(static function (RouteCollector $r) {
-    $r->addRoute("GET", "/me", static function (ServerRequestInterface $request, ResponseInterface $response) {
+$router = simpleDispatcher(static function (RouteCollector $r): void {
+    $r->addRoute("GET", "/me", static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
         $response->getBody()->write("Hello, World!");
 
         return $response;

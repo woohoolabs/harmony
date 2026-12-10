@@ -149,7 +149,7 @@ class DummyResponse implements ResponseInterface
      * @return static
      * @throws InvalidArgumentException for invalid header names or values.
      */
-    public function withHeader(string $name, $value): DummyResponse
+    public function withHeader(string $name, mixed $value): DummyResponse
     {
         $new = clone $this;
         $new->headers[$name] = is_array($value) ? $value : [$value];
@@ -173,7 +173,7 @@ class DummyResponse implements ResponseInterface
      * @return static
      * @throws InvalidArgumentException for invalid header names or values.
      */
-    public function withAddedHeader(string $name, $value): DummyResponse
+    public function withAddedHeader(string $name, mixed $value): DummyResponse
     {
         return $this;
     }

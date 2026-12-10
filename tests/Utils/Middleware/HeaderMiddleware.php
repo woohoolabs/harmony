@@ -14,12 +14,12 @@ class HeaderMiddleware implements MiddlewareInterface
     protected string $name;
 
     /** @var string|string[] */
-    protected $value;
+    protected string|array $value;
 
     /**
      * @param string|string[] $value
      */
-    public function __construct(string $name, $value)
+    public function __construct(string $name, string|array $value)
     {
         $this->name = $name;
         $this->value = $value;

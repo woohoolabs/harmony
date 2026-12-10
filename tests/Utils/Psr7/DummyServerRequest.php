@@ -146,7 +146,7 @@ class DummyServerRequest implements ServerRequestInterface
      * @return static
      * @throws InvalidArgumentException for invalid header names or values.
      */
-    public function withHeader(string $name, $value): DummyServerRequest
+    public function withHeader(string $name, mixed $value): DummyServerRequest
     {
         return $this;
     }
@@ -167,7 +167,7 @@ class DummyServerRequest implements ServerRequestInterface
      * @return static
      * @throws InvalidArgumentException for invalid header names or values.
      */
-    public function withAddedHeader(string $name, $value): DummyServerRequest
+    public function withAddedHeader(string $name, mixed $value): DummyServerRequest
     {
         return $this;
     }
@@ -230,8 +230,6 @@ class DummyServerRequest implements ServerRequestInterface
      *
      * If no URI is available, and no request-target has been specifically
      * provided, this method MUST return the string "/".
-     *
-     * @return string
      */
     public function getRequestTarget(): string
     {
@@ -253,7 +251,6 @@ class DummyServerRequest implements ServerRequestInterface
      * @link https://tools.ietf.org/html/rfc7230#section-2.7 (for the various
      *     request-target forms allowed in request messages)
      *
-     * @param string $requestTarget
      * @return static
      */
     public function withRequestTarget(string $requestTarget): DummyServerRequest
@@ -518,7 +515,7 @@ class DummyServerRequest implements ServerRequestInterface
      * @throws InvalidArgumentException if an unsupported argument type is
      *     provided.
      */
-    public function withParsedBody($data): DummyServerRequest
+    public function withParsedBody(mixed $data): DummyServerRequest
     {
         return $this;
     }
@@ -553,9 +550,8 @@ class DummyServerRequest implements ServerRequestInterface
      *
      * @param string $name The attribute name.
      * @param mixed $default Default value to return if the attribute does not exist.
-     * @return mixed
      */
-    public function getAttribute(string $name, $default = null): mixed
+    public function getAttribute(string $name, mixed $default = null): mixed
     {
         return $this->attributes[$name] ?? $default;
     }
@@ -576,7 +572,7 @@ class DummyServerRequest implements ServerRequestInterface
      * @param mixed $value The value of the attribute.
      * @return static
      */
-    public function withAttribute(string $name, $value): DummyServerRequest
+    public function withAttribute(string $name, mixed $value): DummyServerRequest
     {
         $request = clone $this;
         $request->attributes[$name] = $value;
