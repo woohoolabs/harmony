@@ -12,7 +12,7 @@ class MethodNotAllowed extends Exception
      * @param list<string> $allowedMethods
      */
     public function __construct(
-        protected string $method,
+        protected readonly string $method,
         private readonly array $allowedMethods = []
     ) {
         parent::__construct("Method '" . $method . "' is not allowed!");

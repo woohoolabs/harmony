@@ -8,7 +8,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
 use WoohooLabs\Harmony\Condition\ExactPathCondition;
-use WoohooLabs\Harmony\Tests\Utils\Psr7\DummyResponse;
 
 class ExactPathConditionTest extends TestCase
 {
@@ -17,7 +16,7 @@ class ExactPathConditionTest extends TestCase
         $request = $this->createRequestWithPath("/api");
         $condition = new ExactPathCondition(["/api"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertTrue($result);
     }
@@ -27,7 +26,7 @@ class ExactPathConditionTest extends TestCase
         $request = $this->createRequestWithPath("/api");
         $condition = new ExactPathCondition(["/not-api"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertFalse($result);
     }

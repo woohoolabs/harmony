@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace WoohooLabs\Harmony\Tests;
 
 use Laminas\Diactoros\Response;
+use Laminas\Diactoros\ResponseFactory;
 use Laminas\Diactoros\ServerRequest;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use WoohooLabs\Harmony\Condition\HttpMethodCondition;
+use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Harmony;
 use WoohooLabs\Harmony\Tests\Utils\Condition\StubCondition;
 use WoohooLabs\Harmony\Tests\Utils\Middleware\ExceptionMiddleware;
@@ -24,36 +28,84 @@ use WoohooLabs\Harmony\Tests\Utils\Psr7\DummyServerRequest;
 
 class HarmonyTest extends TestCase
 {
-    public function testConstruct(): void
+    public function testRegistrationLeavesTheOriginalPipelineUnchanged(): void
     {
-        $harmony = $this->createHarmony();
+        $base = new Harmony(new ResponseFactory());
+        $middleware = new HeaderMiddleware("X-Test", "yes");
+        $pipeline = $base->withMiddleware($middleware, "test");
+        $conditional = $pipeline->withCondition(
+            new StubCondition(true),
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware(new InternalServerErrorMiddleware(new Response()))
+        );
+        $request = new ServerRequest();
 
-        $request = $harmony->getRequest();
+        self::assertNull($base->getMiddleware("test"));
+        self::assertSame($middleware, $pipeline->getMiddleware("test"));
+        self::assertFalse($base->handle($request)->hasHeader("X-Test"));
+        self::assertSame(200, $pipeline->handle($request)->getStatusCode());
+        self::assertSame(500, $conditional->handle($request)->getStatusCode());
+        self::assertSame("yes", $conditional->handle($request)->getHeaderLine("X-Test"));
+    }
 
-        $this->assertInstanceOf(DummyServerRequest::class, $request);
+    public function testRetryReplaysTheTailAndCreatesAFreshResponse(): void
+    {
+        $request = (new ServerRequest())->withAttribute(
+            "__action",
+            static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
+                $response->getBody()->write($request->getMethod());
+
+                return $response;
+            }
+        );
+        $retry = new class implements MiddlewareInterface {
+            public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+            {
+                $first = $handler->handle($request->withMethod("GET"));
+                $second = $handler->handle($request->withMethod("POST"));
+
+                return $second->withHeader("X-First", (string) $first->getBody());
+            }
+        };
+        $pipeline = (new Harmony(new Dispatcher(new ResponseFactory())))
+            ->withMiddleware($retry)
+            ->withMiddleware(new HeaderMiddleware("X-Tail", "yes"));
+
+        $response = $pipeline->handle($request);
+
+        self::assertSame("GET", $response->getHeaderLine("X-First"));
+        self::assertSame("POST", (string) $response->getBody());
+        self::assertSame("yes", $response->getHeaderLine("X-Tail"));
+    }
+
+    public function testEarlyResponseDoesNotCreateADispatchResponse(): void
+    {
+        $factory = $this->createMock(ResponseFactoryInterface::class);
+        $factory->expects($this->never())->method("createResponse");
+        $pipeline = (new Harmony(new Dispatcher($factory)))
+            ->withMiddleware(new InternalServerErrorMiddleware(new Response()));
+
+        self::assertSame(500, $pipeline->handle(new ServerRequest())->getStatusCode());
     }
 
     public function testRepeatedRequestsStartWithTheFirstMiddleware(): void
     {
         $original = new ServerRequest([], [], "/", "GET");
-        $harmony = new Harmony($original, new Response());
-        $harmony->addCondition(
+        $harmony = new Harmony(new ResponseFactory());
+        $harmony = $harmony->withCondition(
             new HttpMethodCondition(["GET"]),
-            static fn (Harmony $branch): Harmony => $branch->addMiddleware(new InternalServerErrorMiddleware(new Response()))
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware(new InternalServerErrorMiddleware(new Response()))
         );
 
-        $this->assertSame(500, $harmony->run()->getStatusCode());
         $this->assertSame(500, $harmony->handle($original)->getStatusCode());
         $this->assertSame(200, $harmony->handle($original->withMethod("POST"))->getStatusCode());
-        $this->assertSame($original, $harmony->getRequest());
-        $this->assertSame(500, $harmony->run()->getStatusCode());
+        $this->assertSame(500, $harmony->handle($original)->getStatusCode());
     }
 
     public function testResponseFactoryIsolatesMutableBodiesAcrossRequests(): void
     {
         $request = new ServerRequest();
-        $harmony = new Harmony($request, static fn (): ResponseInterface => new Response());
-        $harmony->addMiddleware(new class implements MiddlewareInterface {
+        $harmony = new Harmony(new ResponseFactory());
+        $harmony = $harmony->withMiddleware(new class implements MiddlewareInterface {
             public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
             {
                 $response = $handler->handle($request);
@@ -72,25 +124,12 @@ class HarmonyTest extends TestCase
 
     public function testRunAllMiddleware(): void
     {
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware(new HeaderMiddleware("dummy", "dummy"));
-        $harmony->addMiddleware(new FakeMiddleware());
-        $harmony->addMiddleware(new InternalServerErrorMiddleware(new DummyResponse()));
+        $harmony = $this->createHarmony()
+            ->withMiddleware(new HeaderMiddleware("dummy", "dummy"))
+            ->withMiddleware(new FakeMiddleware())
+            ->withMiddleware(new InternalServerErrorMiddleware(new DummyResponse()));
 
-        $response = $harmony->run();
-
-        $this->assertEquals(["dummy"], $response->getHeader("dummy"));
-        $this->assertSame(500, $response->getStatusCode());
-    }
-
-    public function testInvokeAllMiddleware(): void
-    {
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware(new HeaderMiddleware("dummy", "dummy"));
-        $harmony->addMiddleware(new FakeMiddleware());
-        $harmony->addMiddleware(new InternalServerErrorMiddleware(new DummyResponse()));
-
-        $response = $harmony->run();
+        $response = $harmony->handle(new DummyServerRequest());
 
         $this->assertEquals(["dummy"], $response->getHeader("dummy"));
         $this->assertSame(500, $response->getStatusCode());
@@ -98,86 +137,84 @@ class HarmonyTest extends TestCase
 
     public function testReturnAfterSecondMiddleware(): void
     {
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware(new FakeMiddleware());
-        $harmony->addMiddleware(new InternalServerErrorMiddleware(new DummyResponse()));
-        $harmony->addMiddleware(new ExceptionMiddleware());
+        $harmony = $this->createHarmony()
+            ->withMiddleware(new FakeMiddleware())
+            ->withMiddleware(new InternalServerErrorMiddleware(new DummyResponse()))
+            ->withMiddleware(new ExceptionMiddleware());
 
-        $response = $harmony->run();
+        $response = $harmony->handle(new DummyServerRequest());
 
         $this->assertSame(500, $response->getStatusCode());
     }
 
     public function testReturnResponseWhenConditionIsInvolved(): void
     {
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware(new FakeMiddleware());
-        $harmony->addCondition(
+        $harmony = $this->createHarmony()->withMiddleware(new FakeMiddleware());
+        $harmony = $harmony->withCondition(
             new StubCondition(true),
-            static fn (Harmony $harmony): Harmony => $harmony->addMiddleware(new InternalServerErrorMiddleware(new DummyResponse()))
+            static fn (Harmony $harmony): Harmony => $harmony->withMiddleware(new InternalServerErrorMiddleware(new DummyResponse()))
         );
         $middlewareSecond = new SpyMiddleware();
-        $harmony->addMiddleware($middlewareSecond);
+        $harmony = $harmony->withMiddleware($middlewareSecond);
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
         $this->assertFalse($middlewareSecond->isInvoked());
     }
 
     public function testReturnResponseWhenMultipleConditionsAreInvolved(): void
     {
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware(new FakeMiddleware());
+        $harmony = $this->createHarmony()->withMiddleware(new FakeMiddleware());
         $middlewareFirst = new SpyMiddleware();
-        $harmony->addMiddleware($middlewareFirst);
+        $harmony = $harmony->withMiddleware($middlewareFirst);
 
         $middlewareSecond = new SpyMiddleware();
-        $harmony->addCondition(
+        $harmony = $harmony->withCondition(
             new StubCondition(true),
-            static fn (Harmony $harmony): Harmony => $harmony->addMiddleware($middlewareSecond)
+            static fn (Harmony $harmony): Harmony => $harmony->withMiddleware($middlewareSecond)
         );
 
-        $harmony->addCondition(
+        $harmony = $harmony->withCondition(
             new StubCondition(true),
-            static fn (Harmony $harmony): Harmony => $harmony->addMiddleware(new InternalServerErrorMiddleware(new DummyResponse()))
+            static fn (Harmony $harmony): Harmony => $harmony->withMiddleware(new InternalServerErrorMiddleware(new DummyResponse()))
         );
 
         $middlewareThird = new SpyMiddleware();
-        $harmony->addMiddleware($middlewareThird);
+        $harmony = $harmony->withMiddleware($middlewareThird);
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
         $this->assertTrue($middlewareFirst->isInvoked());
         $this->assertTrue($middlewareSecond->isInvoked());
         $this->assertFalse($middlewareThird->isInvoked());
     }
 
-    public function testGetRequest(): void
+    public function testEmptyPipelineReturnsTheFactoryResponse(): void
     {
-        $harmony = $this->createHarmony();
-        $request = new DummyServerRequest();
+        $response = new Response("php://temp", 202);
+        $factory = $this->createMock(ResponseFactoryInterface::class);
+        $factory->expects($this->once())->method("createResponse")->willReturn($response);
 
-        $harmony->run();
-
-        $this->assertEquals($request, $harmony->getRequest());
+        self::assertSame($response, (new Harmony($factory))->handle(new ServerRequest()));
     }
 
-    public function testGetResponse(): void
+    public function testCustomTerminalHandlerReceivesTheCurrentRequest(): void
     {
-        $harmony = $this->createHarmony();
-        $response = new DummyResponse();
+        $request = new ServerRequest();
+        $response = new Response();
+        $handler = $this->createMock(RequestHandlerInterface::class);
+        $handler->expects($this->once())->method("handle")->with($request)->willReturn($response);
+        $pipeline = (new Harmony($handler))->withMiddleware(new FakeMiddleware());
 
-        $result = $harmony->run();
-
-        $this->assertEquals($response, $result);
+        self::assertSame($response, $pipeline->handle($request));
     }
 
-    public function testAddMiddleware(): void
+    public function testGetMiddlewareById(): void
     {
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware(new FakeMiddleware("dummy1"), "dummy1");
-        $harmony->addMiddleware(new FakeMiddleware("dummy2"), "dummy2");
-        $harmony->addMiddleware(new FakeMiddleware("dummy3"), "dummy3");
+        $harmony = $this->createHarmony()
+            ->withMiddleware(new FakeMiddleware("dummy1"), "dummy1")
+            ->withMiddleware(new FakeMiddleware("dummy2"), "dummy2")
+            ->withMiddleware(new FakeMiddleware("dummy3"), "dummy3");
 
         $middleware1 = $harmony->getMiddleware("dummy1");
         $middleware2 = $harmony->getMiddleware("dummy2");
@@ -194,15 +231,13 @@ class HarmonyTest extends TestCase
         $middlewareSecond = new SpyMiddleware();
 
         $harmony = $this->createHarmony();
-        $harmony->addCondition(
+        $harmony = $harmony->withCondition(
             new StubCondition(true),
-            static function (Harmony $harmony) use ($middlewareCond): void {
-                $harmony->addMiddleware($middlewareCond);
-            }
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware($middlewareCond)
         );
-        $harmony->addMiddleware($middlewareSecond);
+        $harmony = $harmony->withMiddleware($middlewareSecond);
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
         $this->assertTrue($middlewareCond->isInvoked());
         $this->assertTrue($middlewareSecond->isInvoked());
@@ -214,134 +249,71 @@ class HarmonyTest extends TestCase
         $middleware = new SpyMiddleware();
 
         $harmony = $this->createHarmony();
-        $harmony->addCondition(
+        $harmony = $harmony->withCondition(
             new StubCondition(false),
-            static function (Harmony $harmony) use ($conditionalMiddleware): void {
-                $harmony->addMiddleware($conditionalMiddleware);
-            }
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware($conditionalMiddleware)
         );
-        $harmony->addMiddleware($middleware);
+        $harmony = $harmony->withMiddleware($middleware);
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
         $this->assertFalse($conditionalMiddleware->isInvoked());
         $this->assertTrue($middleware->isInvoked());
     }
 
-    public function testRunMiddlewareAfterNestedConditionalMiddleware(): void
+    #[TestWith([true, true])]
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    #[TestWith([false, false])]
+    public function testNestedBranchesResumeTheParentPipeline(bool $outerMatches, bool $innerMatches): void
     {
-        $middlewareInCondition = new SpyMiddleware();
-        $middlewareInCondition2 = new SpyMiddleware();
-        $middlewareInCondition3 = new SpyMiddleware();
-        $middleware = new SpyMiddleware();
+        $before = new SpyMiddleware();
+        $inner = new SpyMiddleware();
+        $after = new SpyMiddleware();
+        $parent = new SpyMiddleware();
 
-        $harmony = $this->createHarmony();
-        $harmony->addCondition(
-            new StubCondition(true),
-            static function (Harmony $harmony) use ($middlewareInCondition, $middlewareInCondition2, $middlewareInCondition3): void {
-                $harmony->addMiddleware($middlewareInCondition);
-                $harmony->addCondition(
-                    new StubCondition(true),
-                    static function (Harmony $harmony) use ($middlewareInCondition2): void {
-                        $harmony->addMiddleware($middlewareInCondition2);
-                    }
-                );
-                $harmony->addMiddleware($middlewareInCondition3);
-            }
-        );
-        $harmony->addMiddleware($middleware);
+        $harmony = $this->createHarmony()
+            ->withCondition(
+                new StubCondition($outerMatches),
+                static fn (Harmony $branch): Harmony => $branch
+                    ->withMiddleware($before)
+                    ->withCondition(
+                        new StubCondition($innerMatches),
+                        static fn (Harmony $nested): Harmony => $nested->withMiddleware($inner)
+                    )
+                    ->withMiddleware($after)
+            )
+            ->withMiddleware($parent);
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
-        $this->assertTrue($middlewareInCondition->isInvoked());
-        $this->assertTrue($middlewareInCondition2->isInvoked());
-        $this->assertTrue($middlewareInCondition3->isInvoked());
-        $this->assertTrue($middleware->isInvoked());
-    }
-
-    public function testRunMiddlewareAfterNestedConditionalMiddlewareWhenFalse(): void
-    {
-        $middlewareInCondition = new SpyMiddleware();
-        $middlewareInCondition2 = new SpyMiddleware();
-        $middlewareInCondition3 = new SpyMiddleware();
-        $middleware = new SpyMiddleware();
-
-        $harmony = $this->createHarmony();
-        $harmony->addCondition(
-            new StubCondition(false),
-            static function (Harmony $harmony) use ($middlewareInCondition, $middlewareInCondition2, $middlewareInCondition3): void {
-                $harmony->addMiddleware($middlewareInCondition);
-                $harmony->addCondition(
-                    new StubCondition(true),
-                    static function (Harmony $harmony) use ($middlewareInCondition2): void {
-                        $harmony->addMiddleware($middlewareInCondition2);
-                    }
-                );
-                $harmony->addMiddleware($middlewareInCondition3);
-            }
-        );
-        $harmony->addMiddleware($middleware);
-
-        $harmony->run();
-
-        $this->assertFalse($middlewareInCondition->isInvoked());
-        $this->assertFalse($middlewareInCondition2->isInvoked());
-        $this->assertFalse($middlewareInCondition3->isInvoked());
-        $this->assertTrue($middleware->isInvoked());
-    }
-
-    public function testRunMiddlewareAfterNestedConditionalMiddlewareWhenInnerFalse(): void
-    {
-        $middlewareInCondition = new SpyMiddleware();
-        $middlewareInCondition2 = new SpyMiddleware();
-        $middlewareInCondition3 = new SpyMiddleware();
-        $middleware = new SpyMiddleware();
-
-        $harmony = $this->createHarmony();
-        $harmony->addCondition(
-            new StubCondition(true),
-            static function (Harmony $harmony) use ($middlewareInCondition, $middlewareInCondition2, $middlewareInCondition3): void {
-                $harmony->addMiddleware($middlewareInCondition);
-                $harmony->addCondition(
-                    new StubCondition(false),
-                    static function (Harmony $harmony) use ($middlewareInCondition2): void {
-                        $harmony->addMiddleware($middlewareInCondition2);
-                    }
-                );
-                $harmony->addMiddleware($middlewareInCondition3);
-            }
-        );
-        $harmony->addMiddleware($middleware);
-
-        $harmony->run();
-
-        $this->assertTrue($middlewareInCondition->isInvoked());
-        $this->assertFalse($middlewareInCondition2->isInvoked());
-        $this->assertTrue($middlewareInCondition3->isInvoked());
-        $this->assertTrue($middleware->isInvoked());
+        self::assertSame($outerMatches, $before->isInvoked());
+        self::assertSame($outerMatches && $innerMatches, $inner->isInvoked());
+        self::assertSame($outerMatches, $after->isInvoked());
+        self::assertTrue($parent->isInvoked());
     }
 
     public function testNestedBranchesResumeWithTheUpdatedRequest(): void
     {
         $request = new ServerRequest([], [], "/", "GET");
-        $harmony = new Harmony($request, new Response());
-        $harmony->addCondition(new StubCondition(true), static function (Harmony $branch): void {
-            $branch->addCondition(new StubCondition(true), static function (Harmony $nested): void {
-                $nested->addMiddleware(new class implements MiddlewareInterface {
+        $harmony = new Harmony(new ResponseFactory());
+        $harmony = $harmony->withCondition(new StubCondition(true), static function (Harmony $branch): Harmony {
+            $branch = $branch->withCondition(new StubCondition(true), static function (Harmony $nested): Harmony {
+                return $nested->withMiddleware(new class implements MiddlewareInterface {
                     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
                     {
                         return $handler->handle($request->withMethod("POST"));
                     }
                 });
             });
-            $branch->addMiddleware(new HeaderMiddleware("X-Branch", "yes"));
+            return $branch->withMiddleware(new HeaderMiddleware("X-Branch", "yes"));
         });
-        $harmony->addCondition(new HttpMethodCondition(["POST"]), static function (Harmony $branch, ServerRequestInterface $request): void {
-            $branch->addMiddleware(new HeaderMiddleware("X-Method", $request->getMethod()));
+        $harmony = $harmony->withCondition(new HttpMethodCondition(["POST"]), static function (Harmony $branch, ServerRequestInterface $request): Harmony {
+            return $branch->withMiddleware(new HeaderMiddleware("X-Method", $request->getMethod()));
         });
-        $harmony->addMiddleware(new HeaderMiddleware("X-Parent", "yes"));
+        $harmony = $harmony->withMiddleware(new HeaderMiddleware("X-Parent", "yes"));
 
-        $response = $harmony->run();
+        $response = $harmony->handle($request);
 
         $this->assertSame("yes", $response->getHeaderLine("X-Branch"));
         $this->assertSame("POST", $response->getHeaderLine("X-Method"));
@@ -360,8 +332,7 @@ class HarmonyTest extends TestCase
     public function testGetExistentMiddleware(): void
     {
         $middleware = new FakeMiddleware();
-        $harmony = $this->createHarmony();
-        $harmony->addMiddleware($middleware, "dummy");
+        $harmony = $this->createHarmony()->withMiddleware($middleware, "dummy");
 
         $returnedMiddleware = $harmony->getMiddleware("dummy");
 
@@ -372,14 +343,12 @@ class HarmonyTest extends TestCase
     {
         $middleware = new SpyMiddleware();
         $harmony = $this->createHarmony();
-        $harmony->addCondition(
+        $harmony = $harmony->withCondition(
             new StubCondition(true),
-            static function (Harmony $harmony) use ($middleware): void {
-                $harmony->addMiddleware($middleware);
-            }
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware($middleware)
         );
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
         $this->assertTrue($middleware->isInvoked());
     }
@@ -388,20 +357,18 @@ class HarmonyTest extends TestCase
     {
         $middleware = new SpyMiddleware();
         $harmony = $this->createHarmony();
-        $harmony->addCondition(
+        $harmony = $harmony->withCondition(
             new StubCondition(false),
-            static function (Harmony $harmony) use ($middleware): void {
-                $harmony->addMiddleware($middleware);
-            }
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware($middleware)
         );
 
-        $harmony->run();
+        $harmony->handle(new DummyServerRequest());
 
         $this->assertFalse($middleware->isInvoked());
     }
 
     protected function createHarmony(): Harmony
     {
-        return new Harmony(new DummyServerRequest(), new DummyResponse());
+        return new Harmony(new ResponseFactory());
     }
 }

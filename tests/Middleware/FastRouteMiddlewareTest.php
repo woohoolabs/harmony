@@ -6,14 +6,13 @@ namespace WoohooLabs\Harmony\Tests\Middleware;
 
 use FastRoute\Dispatcher;
 use FastRoute\RouteCollector;
-use Laminas\Diactoros\Response;
+use Laminas\Diactoros\ResponseFactory;
 use Laminas\Diactoros\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use WoohooLabs\Harmony\Examples\Middleware\ExceptionHandlerMiddleware;
-use WoohooLabs\Harmony\Exception\FastRouteException;
 use WoohooLabs\Harmony\Exception\MethodNotAllowed;
 use WoohooLabs\Harmony\Exception\RouteNotFound;
 use WoohooLabs\Harmony\Harmony;
@@ -34,24 +33,6 @@ class FastRouteMiddlewareTest extends TestCase
         $fastRoute = $middleware->getFastRoute();
 
         $this->assertInstanceOf(StubDispatcher::class, $fastRoute);
-    }
-
-    public function testGetFastRouteWhenNull(): void
-    {
-        $middleware = new FastRouteMiddleware();
-
-        $this->expectException(FastRouteException::class);
-
-        $middleware->getFastRoute();
-    }
-
-    public function testSetFastRoute(): void
-    {
-        $middleware = new FastRouteMiddleware(null);
-
-        $middleware->setFastRoute(new StubDispatcher());
-
-        $this->assertInstanceOf(StubDispatcher::class, $middleware->getFastRoute());
     }
 
     public function testProcessRouteNotFound(): void
@@ -87,11 +68,12 @@ class FastRouteMiddlewareTest extends TestCase
             $routes->addRoute(["POST", "PUT"], "/users", [DummyController::class, "dummyAction"]);
         });
         $request = new ServerRequest([], [], "/users", "GET");
-        $harmony = new Harmony($request, new Response());
-        $harmony->addMiddleware(new ExceptionHandlerMiddleware(new Response()));
-        $harmony->addMiddleware(new FastRouteMiddleware($router));
+        $factory = new ResponseFactory();
+        $harmony = (new Harmony($factory))
+            ->withMiddleware(new ExceptionHandlerMiddleware($factory))
+            ->withMiddleware(new FastRouteMiddleware($router));
 
-        $disallowed = $harmony->run();
+        $disallowed = $harmony->handle($request);
         $missing = $harmony->handle(new ServerRequest([], [], "/missing", "GET"));
 
         self::assertSame(405, $disallowed->getStatusCode());
@@ -99,16 +81,6 @@ class FastRouteMiddlewareTest extends TestCase
         self::assertSame(404, $missing->getStatusCode());
         self::assertFalse($missing->hasHeader("Allow"));
         self::assertStringNotContainsString("404", (string) $disallowed->getBody());
-    }
-
-    public function testProcessWhenNull(): void
-    {
-        $harmony = $this->createHarmony();
-        $middleware = new FastRouteMiddleware();
-
-        $this->expectException(FastRouteException::class);
-
-        $middleware->process($harmony->getRequest(), $harmony);
     }
 
     public function testProcess(): void
@@ -123,8 +95,7 @@ class FastRouteMiddlewareTest extends TestCase
     public function testCustomActionAttributeIsUsedWhenRouting(): void
     {
         $action = [DummyController::class, "dummyAction"];
-        $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::FOUND, $action, []]));
-        $middleware->setActionAttributeName("handler");
+        $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::FOUND, $action, []]), "handler");
 
         $request = $this->route($middleware);
 
@@ -164,6 +135,6 @@ class FastRouteMiddlewareTest extends TestCase
 
     private function createHarmony(): Harmony
     {
-        return new Harmony(new DummyServerRequest(), new DummyResponse());
+        return new Harmony(new ResponseFactory());
     }
 }

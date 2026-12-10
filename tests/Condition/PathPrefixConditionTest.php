@@ -8,7 +8,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
 use WoohooLabs\Harmony\Condition\PathPrefixCondition;
-use WoohooLabs\Harmony\Tests\Utils\Psr7\DummyResponse;
 
 class PathPrefixConditionTest extends TestCase
 {
@@ -17,7 +16,7 @@ class PathPrefixConditionTest extends TestCase
         $request = $this->createRequestWithPath("/api");
         $condition = new PathPrefixCondition(["/api"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertTrue($result);
     }
@@ -27,7 +26,7 @@ class PathPrefixConditionTest extends TestCase
         $request = $this->createRequestWithPath("/api/users");
         $condition = new PathPrefixCondition(["/api"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertTrue($result);
     }
@@ -37,7 +36,7 @@ class PathPrefixConditionTest extends TestCase
         $request = $this->createRequestWithPath("/app");
         $condition = new PathPrefixCondition(["/api"]);
 
-        $result = $condition->evaluate($request, new DummyResponse());
+        $result = $condition->evaluate($request);
 
         $this->assertFalse($result);
     }

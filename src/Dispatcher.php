@@ -6,6 +6,7 @@ namespace WoohooLabs\Harmony;
 
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -21,7 +22,7 @@ use function is_string;
 final readonly class Dispatcher implements RequestHandlerInterface
 {
     public function __construct(
-        private ResponseInterface $response,
+        private ResponseFactoryInterface $responseFactory,
         private ContainerInterface $container = new BasicContainer(),
         private string $actionAttributeName = "__action"
     ) {
@@ -33,7 +34,7 @@ final readonly class Dispatcher implements RequestHandlerInterface
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $action = $this->resolveAction($request->getAttribute($this->actionAttributeName));
-        $response = $action($request, $this->response);
+        $response = $action($request, $this->responseFactory->createResponse());
 
         if (!$response instanceof ResponseInterface) {
             throw new DispatcherException("The dispatched action must return a PSR-7 response.");

@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once "../vendor/autoload.php";
 
 use FastRoute\RouteCollector;
-use Laminas\Diactoros\Response;
+use Laminas\Diactoros\ResponseFactory;
 use Laminas\Diactoros\ServerRequestFactory;
 use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
 use Psr\Http\Message\ResponseInterface;
@@ -32,13 +32,10 @@ $router = simpleDispatcher(static function (RouteCollector $r) {
     $r->addRoute("GET", "/books/{id}", GetBookAction::class);
 });
 
-// Instantiating the framework
-$harmony = new Harmony(ServerRequestFactory::fromGlobals(), static fn (): ResponseInterface => new Response());
+$responseFactory = new ResponseFactory();
+$harmony = (new Harmony(new Dispatcher($responseFactory)))
+    ->withMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
+    ->withMiddleware(new ExceptionHandlerMiddleware($responseFactory))
+    ->withMiddleware(new FastRouteMiddleware($router));
 
-// Stacking up middleware
-$harmony
-    ->addMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
-    ->addMiddleware(new ExceptionHandlerMiddleware(new Response()))
-    ->addMiddleware(new FastRouteMiddleware($router))
-    ->setRequestHandler(static fn (ResponseInterface $response): Dispatcher => new Dispatcher($response))
-    ->run();
+$harmony->handle(ServerRequestFactory::fromGlobals());

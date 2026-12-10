@@ -15,13 +15,13 @@ use function headers_sent;
 
 class LaminasEmitterMiddleware implements MiddlewareInterface
 {
-    protected EmitterInterface $emitter;
-    protected bool $checkOutputStart;
+    protected readonly EmitterInterface $emitter;
 
-    public function __construct(?EmitterInterface $emitter = null, bool $checkOutputStart = false)
-    {
+    public function __construct(
+        ?EmitterInterface $emitter = null,
+        protected readonly bool $checkOutputStart = false
+    ) {
         $this->emitter = $emitter ?? new SapiEmitter();
-        $this->checkOutputStart = $checkOutputStart;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -39,18 +39,8 @@ class LaminasEmitterMiddleware implements MiddlewareInterface
         return $this->emitter;
     }
 
-    public function setEmitter(EmitterInterface $emitter): void
-    {
-        $this->emitter = $emitter;
-    }
-
     public function isOutputStartChecked(): bool
     {
         return $this->checkOutputStart;
-    }
-
-    public function setCheckOutputStart(bool $checkOutputStart): void
-    {
-        $this->checkOutputStart = $checkOutputStart;
     }
 }

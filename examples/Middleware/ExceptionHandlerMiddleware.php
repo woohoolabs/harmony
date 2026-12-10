@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Examples\Middleware;
 
-use Laminas\Diactoros\Stream;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
@@ -15,13 +15,11 @@ use WoohooLabs\Harmony\Exception\RouteNotFound;
 
 use function implode;
 
-final class ExceptionHandlerMiddleware implements MiddlewareInterface
+final readonly class ExceptionHandlerMiddleware implements MiddlewareInterface
 {
-    private ResponseInterface $errorResponsePrototype;
-
-    public function __construct(ResponseInterface $errorResponsePrototype)
-    {
-        $this->errorResponsePrototype = $errorResponsePrototype;
+    public function __construct(
+        private ResponseFactoryInterface $responseFactory
+    ) {
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -40,10 +38,11 @@ final class ExceptionHandlerMiddleware implements MiddlewareInterface
 
     private function error(int $status, string $message): ResponseInterface
     {
-        $body = new Stream("php://temp", "wb+");
+        $response = $this->responseFactory->createResponse($status);
+        $body = $response->getBody();
         $body->write("<h1>Error $status</h1><p>$message</p>");
         $body->rewind();
 
-        return $this->errorResponsePrototype->withStatus($status)->withBody($body);
+        return $response;
     }
 }

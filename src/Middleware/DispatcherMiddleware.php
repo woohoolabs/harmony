@@ -10,22 +10,21 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use WoohooLabs\Harmony\Container\BasicContainer;
-use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Exception\DispatcherException;
 use WoohooLabs\Harmony\Harmony;
 
 /**
- * Compatibility adapter for Harmony pipelines. Use Dispatcher as the terminal PSR-15 handler in new applications.
+ * @deprecated since 9.0.0 Pass a Dispatcher to the Harmony constructor instead.
  */
 class DispatcherMiddleware implements MiddlewareInterface
 {
-    protected ContainerInterface $container;
-    protected string $actionAttributeName;
+    protected readonly ContainerInterface $container;
 
-    public function __construct(?ContainerInterface $container = null, string $actionAttributeName = "__action")
-    {
+    public function __construct(
+        ?ContainerInterface $container = null,
+        protected readonly string $actionAttributeName = "__action"
+    ) {
         $this->container = $container ?? new BasicContainer();
-        $this->actionAttributeName = $actionAttributeName;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -34,12 +33,7 @@ class DispatcherMiddleware implements MiddlewareInterface
             throw new DispatcherException("Use Dispatcher as the terminal request handler outside Harmony.");
         }
 
-        // Dispatch only if all remaining middleware delegate to the terminal handler.
-        $pipeline = clone $handler;
-
-        return $pipeline->setRequestHandler(
-            fn (ResponseInterface $response): Dispatcher => new Dispatcher($response, $this->container, $this->actionAttributeName)
-        )->handle($request);
+        return $handler->withDispatcher($this->container, $this->actionAttributeName)->handle($request);
     }
 
     public function getContainer(): ContainerInterface
@@ -47,18 +41,8 @@ class DispatcherMiddleware implements MiddlewareInterface
         return $this->container;
     }
 
-    public function setContainer(ContainerInterface $container): void
-    {
-        $this->container = $container;
-    }
-
     public function getActionAttributeName(): string
     {
         return $this->actionAttributeName;
-    }
-
-    public function setActionAttributeName(string $actionAttributeName): void
-    {
-        $this->actionAttributeName = $actionAttributeName;
     }
 }

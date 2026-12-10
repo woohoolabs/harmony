@@ -1,44 +1,36 @@
-## 8.2.0 - unreleased
+## 9.0.0 - unreleased
 
 ADDED:
 
-- Set a terminal PSR-15 request handler with `Harmony::setRequestHandler()` and dispatch actions with `Dispatcher`.
-- Accept a response factory closure for a fresh PSR-7 body on each request.
-- Test on PHP 8.5 and 8.6 with PHPUnit 13.
+- Pass a PSR-15 request handler to the Harmony constructor. The new `Dispatcher` can also be used outside Harmony.
+- Use PSR-17 response factories to create a fresh response for each dispatch or as a fallback without a controller.
+- Support PSR-7 2.0 and test PHP 8.5 and 8.6 with PHPUnit 13.
 
 CHANGED:
 
-- Use `Dispatcher` outside Harmony. The legacy `DispatcherMiddleware` adapter now requires a Harmony pipeline.
-- Resume the parent pipeline after conditional middleware without copying the remaining entries.
-- Update the development tools and check dispatcher response types.
+- Require PHP 8.2 or later.
+- `Harmony` is now final. Build immutable pipelines with `withMiddleware()` and `withCondition()`. Return the configured branch from each condition callback.
+- Pass each request to `handle($request)`. Each invocation starts at the beginning of the pipeline.
+- Configure middleware through their constructors. `FastRouteMiddleware` now requires a FastRoute dispatcher.
+- Evaluate conditions with the current request only.
+- Declare version 1.0.0 of the PSR-11 implementation package.
 
 REMOVED:
 
+- `Harmony::run()`, `getRequest()`, `addMiddleware()` and `addCondition()`.
+- Middleware setters and `FastRouteException`.
+
 DEPRECATED:
+
+- `DispatcherMiddleware`. Pass `new Dispatcher($responseFactory, $container)` to Harmony instead.
+  The adapter requires a Harmony pipeline with a response factory.
 
 FIXED:
 
 - Preserve FastRoute’s allowed methods in `MethodNotAllowed` and send a 405 response with `Allow` in the example.
 - Skip controller dispatch when middleware returns early, even when registered after `DispatcherMiddleware`.
-- Restart the middleware pipeline for each request. `getRequest()` on the original instance retains the configured request.
-- Throw `DispatcherException` for malformed actions, missing services and non-callable controllers.
-
-## 8.1.0 - 2024-10-01
-
-ADDED:
-
-- Explicit support for PSR-7 2.0
-
-CHANGED:
-
-- Increased minimum PHP version requirement to 8.2
-- Updated dependencies
-
-REMOVED:
-
-DEPRECATED:
-
-FIXED:
+- Resume the parent pipeline after conditional middleware without copying the remaining entries.
+- Throw `DispatcherException` for malformed actions, missing services, non-callable controllers and invalid responses.
 
 ## 8.0.1 - 2024-10-01
 

@@ -11,7 +11,8 @@
 **Woohoo Labs. Harmony is a PSR-15 compatible middleware dispatcher.**
 
 Harmony was born to be a totally flexible and almost invisible framework for your application. That's why Harmony
-supports the [PSR-7](https://www.php-fig.org/psr/psr-7/), [PSR-11](https://www.php-fig.org/psr/psr-11/), as well as the [PSR-15](https://www.php-fig.org/psr/psr-15/) standards.
+supports the [PSR-7](https://www.php-fig.org/psr/psr-7/), [PSR-11](https://www.php-fig.org/psr/psr-11/),
+[PSR-15](https://www.php-fig.org/psr/psr-15/) and [PSR-17](https://www.php-fig.org/psr/psr-17/) standards.
 
 ## Table of Contents
 
@@ -52,7 +53,7 @@ functionality?
 We believe Harmony offers two key features which justify its existence:
 
 - It is the most simple library of all. Although simplicity is subjective, one thing is certain: Harmony offers the
-bare minimum functionality of what a library like this would need. That's why Harmony itself fits into a single class of ~140 lines.
+bare minimum functionality of what a library like this would need. That's why the middleware pipeline itself fits into a single class.
 
 - As of version 3, Harmony natively supports the concept of [Conditions](#defining-conditions) which is a rare
 feature for middleware dispatchers. This eases dealing with a major weakness of the middleware-oriented approach,
@@ -72,9 +73,8 @@ interfaces, making it possible to rely on loosely coupled components.
 
 By using middleware, you can easily take hands on the course of action of the request-response lifecycle: you can
 authenticate before routing, do some logging after the response has been sent, or you can even dispatch multiple
-routes in one request. This all can be achieved because everything in Harmony is a middleware, so the framework
-itself only consists of cc. 140 lines of code. This is why there is no framework-wide configuration, only middleware
-can be configured. What you do with Harmony depends only on your imagination and needs.
+routes in one request. There is no framework-wide configuration, only middleware and a request handler to configure.
+What you do with Harmony depends only on your imagination and needs.
 
 But middleware must work in cooperation (the router and the dispatcher are particularly tightly coupled to each other).
 That's why it is also important to provide common interfaces for the distinct components of the framework.
@@ -97,7 +97,7 @@ very concept:
 
 ## Install
 
-The only thing you need before getting started is [Composer](https://getcomposer.org).
+To get started with Harmony 9, you need PHP 8.2 or later and [Composer](https://getcomposer.org).
 
 ### Install a PSR-7 implementation:
 
@@ -120,14 +120,14 @@ $ composer require woohoolabs/harmony
 > Note: The tests and examples won't be downloaded by default. You have to use `composer require woohoolabs/harmony --prefer-source`
 or clone the repository if you need them.
 
-Harmony 6.2+ requires PHP 7.4 at least, but you may use Harmony 6.1 for PHP 7.1+.
+The examples below use Harmony 9 and the PSR-17 response factory provided by Laminas Diactoros.
 
 ### Install the optional dependencies:
 
 If you want to use the default middleware stack then you have to require the following dependencies too:
 
 ```bash
-$ composer require nikic/fast-route # FastRouteMiddleware needs it
+$ composer require nikic/fast-route:^1.0 # FastRouteMiddleware needs it
 $ composer require laminas/laminas-httphandlerrunner # LaminasEmitterMiddleware needs it
 ```
 
@@ -136,7 +136,7 @@ $ composer require laminas/laminas-httphandlerrunner # LaminasEmitterMiddleware 
 ### Define your endpoints
 
 The following example applies only if you use the
-[default dispatcher middleware](https://github.com/woohoolabs/harmony/blob/master/src/Middleware/DispatcherMiddleware.php).
+[default dispatcher](src/Dispatcher.php).
 There are two important things to note here: first, each dispatchable endpoint receives a `Psr\Http\Message\ServerRequestInterface`
 and a `Psr\Http\Message\ResponseInterface` object as parameter and the latter is expected to be manipulated and returned. Secondly,
 you can not only use class methods as endpoints, it is possible to define other callables too (see below in the routing section).
@@ -152,7 +152,7 @@ class UserController
     public function getUsers(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $users = ["Steve", "Arnie", "Jason", "Bud"];
-        $response->getBody()->write(json_encode($users));
+        $response->getBody()->write(json_encode($users, JSON_THROW_ON_ERROR));
 
         return $response;
     }
@@ -187,7 +187,8 @@ use Psr\Http\Message\ServerRequestInterface;
 $router = FastRoute\simpleDispatcher(function (FastRoute\RouteCollector $r) {
     // An anonymous function endpoint
     $r->addRoute("GET", "/me", static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
-        // ...
+        $response->getBody()->write("Hello, World!");
+
         return $response;
     });
 
@@ -200,32 +201,37 @@ $router = FastRoute\simpleDispatcher(function (FastRoute\RouteCollector $r) {
 ### Finally, launch the app
 
 ```php
-use Laminas\Diactoros\Response;
+use Laminas\Diactoros\ResponseFactory;
 use Laminas\Diactoros\ServerRequestFactory;
 use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
+use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Harmony;
-use WoohooLabs\Harmony\Middleware\DispatcherMiddleware;
 use WoohooLabs\Harmony\Middleware\FastRouteMiddleware;
 use WoohooLabs\Harmony\Middleware\LaminasEmitterMiddleware;
 
-$harmony = new Harmony(ServerRequestFactory::fromGlobals(), new Response());
-$harmony
-    ->addMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
-    ->addMiddleware(new FastRouteMiddleware($router))
-    ->addMiddleware(new DispatcherMiddleware())
-    ->run();
+$harmony = (new Harmony(new Dispatcher(new ResponseFactory())))
+    ->withMiddleware(new LaminasEmitterMiddleware(new SapiEmitter()))
+    ->withMiddleware(new FastRouteMiddleware($router));
+
+$harmony->handle(ServerRequestFactory::fromGlobals());
 ```
 
-You have to register all the prior middleware in order for the framework to function properly:
+The example above uses two middleware components and a request handler.
+
 - `LaminasEmitterMiddleware` sends the response to the ether via [laminas-httphandlerrunner](https://github.com/laminas/laminas-httphandlerrunner)
 - `FastRouteMiddleware` takes care of routing (`$router` was configured in the previous step)
-- `DispatcherMiddleware` dispatches a controller which belongs to the request's current route
+- `Dispatcher` dispatches the controller for the current route if all middleware pass the request along
 
-Note that there is a second optional argument of `Harmony::addMiddleware()` with which you can define the ID of a
+As of Harmony 9, pass the `Dispatcher` to the Harmony constructor. `DispatcherMiddleware` is deprecated.
+You can also pass a PSR-17 response factory directly to Harmony if you only need an empty response at the end of the pipeline.
+
+`withMiddleware()` and `withCondition()` return a new Harmony instance, so chain the calls or keep the returned instance.
+
+Note that there is a second optional argument of `Harmony::withMiddleware()` with which you can define the ID of a
 middleware (doing so is necessary if you want to call `Harmony::getMiddleware()` somewhere in your code).
 
 Of course, it is completely up to you how you add additional middleware or how you replace them with your own
-implementations. When you'd like to go live, call `$harmony->run()`!
+implementations. When you'd like to go live, call `$harmony->handle($request)`!
 
 ## Advanced Usage
 
@@ -258,18 +264,18 @@ The motivation of creating Woohoo Labs. Harmony was to become able to change eve
 That's why you can use any DI Container you want.
 
 For this purpose, we chose to build upon [PSR-11](https://www.php-fig.org/psr/psr-11/) - the most widespread common
-interface for DI Containers - in the built-in `DispatcherMiddleware`.
+interface for DI Containers - in the built-in `Dispatcher`.
 
-It's also important to know that the `DispatcherMiddleware` uses the `BasicContainer` by default. It's nothing more
+It's also important to know that the `Dispatcher` uses the `BasicContainer` by default. It's nothing more
 than a very silly DIC which tries to create objects based on their class name (so calling `$basicContainer->get(Foo::class)`
 would create a new `Foo` instance).
 
-But if you provide an argument to the middleware's constructor, you can use your favourite PSR-11 compliant DI Container
+But if you provide a second argument to the dispatcher's constructor, you can use your favourite PSR-11 compliant DI Container
 too. Let's have a look at an example where one would like to swap `BasicContainer` with [Zen](https://github.com/woohoolabs/zen):
 
 ```php
 $container = new MyContainer();
-$harmony->addMiddleware(new DispatcherMiddleware($container));
+$harmony = new Harmony(new Dispatcher(new ResponseFactory(), $container));
 ```
 
 ### Creating custom middleware
@@ -313,35 +319,33 @@ class LoggerMiddleware implements MiddlewareInterface
 And when you are ready, attach it to Harmony:
 
 ```php
-$harmony->addMiddleware(new LoggerMiddleware($logger));
+$harmony = $harmony->withMiddleware(new LoggerMiddleware($logger));
 ```
 
 What to do if you do not want to invoke the remaining middleware (possibly because of an error)? Then you can simply
-manipulate and return a response whose "prototype" was passed to the middleware in its constructor. You can see this
+create and return a response using the factory passed to the middleware in its constructor. You can see this
 in action in the following example:
 
 ```php
+use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
-class AuthenticationMiddleware implements MiddlewareInterface
+final readonly class AuthenticationMiddleware implements MiddlewareInterface
 {
-    protected string $apiKey;
-    protected ResponseInterface $errorResponsePrototype;
-
-    public function __construct(string $apiKey, ResponseInterface $errorResponsePrototype)
-    {
-        $this->apiKey = $apiKey;
-        $this->errorResponsePrototype = $errorResponsePrototype;
+    public function __construct(
+        private string $apiKey,
+        private ResponseFactoryInterface $responseFactory
+    ) {
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         // Return Error 401 "Unauthorized" if the provided API key doesn't match the expected one
         if ($request->getHeader("x-api-key") !== [$this->apiKey]) {
-            return $this->errorResponsePrototype->withStatus(401);
+            return $this->responseFactory->createResponse(401);
         }
 
         // Invoke the remaining middleware if authentication was successful
@@ -353,7 +357,7 @@ class AuthenticationMiddleware implements MiddlewareInterface
 Then
 
 ```php
-$harmony->addMiddleware(new AuthenticationMiddleware("123", new Response()));
+$harmony = $harmony->withMiddleware(new AuthenticationMiddleware("123", new ResponseFactory()));
 ```
 
 ### Defining conditions
@@ -372,7 +376,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
-class AuthenticationMiddleware implements MiddlewareInterface
+class PathAwareAuthenticationMiddleware implements MiddlewareInterface
 {
     protected string $securedPath;
     protected MyAuthenticatorInterface $authenticator;
@@ -403,31 +407,38 @@ class AuthenticationMiddleware implements MiddlewareInterface
 }
 ```
 
-And finally attach the middleware to Harmony:
+And finally, attach the middleware to Harmony using the Harmony 9 API.
 
 ```php
-$harmony->addMiddleware(new AuthenticationMiddleware("/users", new ApiKeyAuthenticator("123"), new Response()));
+use Laminas\Diactoros\Response;
+
+$harmony = $harmony->withMiddleware(new PathAwareAuthenticationMiddleware("/users", new ApiKeyAuthenticator("123"), new Response()));
 ```
 
 You had to check the current URI inside the middleware and the problem was solved. The downside of doing this is
-that `AuthenticationMiddleware` and all its dependencies are instantiated for each request even though authentication
+that `PathAwareAuthenticationMiddleware` and all its dependencies are instantiated even when authentication
 is not needed at all! This can be a major inconvenience if you depend on a big object graph.
 
 In Harmony 3+, however, you are able to use conditions in order to optimize the number of invoked middleware. In this case
-you can utilize the built-in `PathPrefixCondition`. You only have to attach it to Harmony:
+you can utilize the built-in `PathPrefixCondition`. Register the original `AuthenticationMiddleware` only inside the callback.
 
 ```php
-$harmony->addCondition(
+use WoohooLabs\Harmony\Condition\PathPrefixCondition;
+
+$harmony = $harmony->withCondition(
     new PathPrefixCondition(["/users"]),
-    static function (Harmony $harmony) {
-        $harmony->addMiddleware(new AuthenticationMiddleware("123", new Response()));
+    static function (Harmony $branch): Harmony {
+        return $branch->withMiddleware(new AuthenticationMiddleware("123", new ResponseFactory()));
     }
 );
 ```
 
 This way, `AuthenticationMiddleware` will only be instantiated when `PathPrefixCondition` evaluates to `true`
 (when the current URI path starts with `/users`). Furthermore, you are able to attach more middleware to Harmony in
-the anonymous function. They will be executed together, as if they were part of a containing middleware.
+the anonymous function. Return the configured branch from the callback. If its middleware return a response early,
+Harmony skips the remaining middleware and the dispatcher.
+
+If you write your own conditions, `ConditionInterface::evaluate()` now takes only the current request.
 
 Here is the complete list of the built-in conditions:
 
@@ -462,6 +473,7 @@ Example URIs:
 - `GET /books/1`
 - `GET /users/1`
 - `GET /me`
+- `POST /me` returns 405 with `Allow: GET`.
 
 When you have finished your work, simply stop the webserver:
 

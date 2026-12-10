@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Tests\Middleware;
 
+use Laminas\Diactoros\ResponseFactory;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -17,6 +18,7 @@ use WoohooLabs\Harmony\Dispatcher;
 use WoohooLabs\Harmony\Exception\DispatcherException;
 use WoohooLabs\Harmony\Harmony;
 use WoohooLabs\Harmony\Middleware\DispatcherMiddleware;
+use WoohooLabs\Harmony\Tests\Utils\Condition\StubCondition;
 use WoohooLabs\Harmony\Tests\Utils\Controller\ExceptionController;
 use WoohooLabs\Harmony\Tests\Utils\Controller\InvokableExceptionController;
 use WoohooLabs\Harmony\Tests\Utils\Exception\TestException;
@@ -28,31 +30,31 @@ class DispatcherMiddlewareTest extends TestCase
 {
     public function testReturnResponse(): void
     {
-        $harmony = $this->createHarmonyWithAction(
+        $request = $this->createRequestWithAction(
             static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
                 return $response->withStatus(404);
             }
         );
-        $middleware = new DispatcherMiddleware();
+        $harmony = (new Harmony(new ResponseFactory()))->withMiddleware(new DispatcherMiddleware());
 
-        $response = $middleware->process($harmony->getRequest(), $harmony);
+        $response = $harmony->handle($request);
 
         $this->assertSame(404, $response->getStatusCode());
     }
 
     public function testCallNextMiddleware(): void
     {
-        $harmony = $this->createHarmonyWithAction(
+        $request = $this->createRequestWithAction(
             static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
                 return $response;
             }
         );
-        $harmony->addMiddleware(new ExceptionMiddleware("next"), "exception");
+        $harmony = (new Harmony(new ResponseFactory()))->withMiddleware(new ExceptionMiddleware("next"), "exception");
         $middleware = new DispatcherMiddleware();
 
         $this->expectException(TestException::class);
 
-        $middleware->process($harmony->getRequest(), $harmony);
+        $middleware->process($request, $harmony);
     }
 
     #[TestWith([200])]
@@ -60,11 +62,11 @@ class DispatcherMiddlewareTest extends TestCase
     #[TestWith([401])]
     public function testEarlyResponsePreventsDispatchRegardlessOfStatus(int $status): void
     {
-        $harmony = $this->createHarmonyWithAction(static function (): never {
+        $request = $this->createRequestWithAction(static function (): never {
             self::fail("A short-circuited request must not execute its action.");
         });
-        $harmony->addMiddleware(new DispatcherMiddleware());
-        $harmony->addMiddleware(new class ($status) implements MiddlewareInterface {
+        $harmony = (new Harmony(new ResponseFactory()))->withMiddleware(new DispatcherMiddleware());
+        $harmony = $harmony->withMiddleware(new class ($status) implements MiddlewareInterface {
             public function __construct(
                 private readonly int $status
             ) {
@@ -76,14 +78,14 @@ class DispatcherMiddlewareTest extends TestCase
             }
         });
 
-        $this->assertSame($status, $harmony->run()->getStatusCode());
+        $this->assertSame($status, $harmony->handle($request)->getStatusCode());
     }
 
     public function testTerminalHandlerReceivesTheRequestAfterAllMiddleware(): void
     {
-        $harmony = new Harmony(new DummyServerRequest(), new DummyResponse());
-        $harmony->setRequestHandler(new Dispatcher(new DummyResponse(), actionAttributeName: "route"));
-        $harmony->addMiddleware(new class implements MiddlewareInterface {
+        $request = new DummyServerRequest();
+        $harmony = new Harmony(new Dispatcher(new ResponseFactory(), actionAttributeName: "route"));
+        $harmony = $harmony->withMiddleware(new class implements MiddlewareInterface {
             public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
             {
                 $action = static fn (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface => $response->withStatus(201);
@@ -92,7 +94,32 @@ class DispatcherMiddlewareTest extends TestCase
             }
         });
 
-        $this->assertSame(201, $harmony->run()->getStatusCode());
+        $this->assertSame(201, $harmony->handle($request)->getStatusCode());
+    }
+
+    public function testAdapterDispatchesOnlyInsideAMatchingBranch(): void
+    {
+        $request = $this->createRequestWithAction(
+            static fn (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface => $response->withStatus(201)
+        );
+        $base = new Harmony(new ResponseFactory());
+        $pipeline = $base->withCondition(
+            new StubCondition(true),
+            static fn (Harmony $branch): Harmony => $branch->withMiddleware(new DispatcherMiddleware())
+        );
+
+        self::assertSame(201, $pipeline->handle($request)->getStatusCode());
+        self::assertSame(200, $base->handle($request)->getStatusCode());
+    }
+
+    public function testAdapterCannotOverrideAnExplicitHandler(): void
+    {
+        $pipeline = (new Harmony(new Dispatcher(new ResponseFactory())))->withMiddleware(new DispatcherMiddleware());
+
+        $this->expectException(DispatcherException::class);
+        $this->expectExceptionMessage("cannot replace an explicit request handler");
+
+        $pipeline->handle(new DummyServerRequest());
     }
 
     public function testExceptionWhenNoAction(): void
@@ -100,7 +127,7 @@ class DispatcherMiddlewareTest extends TestCase
         $this->expectException(DispatcherException::class);
         $this->expectExceptionMessage("must resolve to a callable action");
 
-        (new Dispatcher(new DummyResponse()))->handle(new DummyServerRequest());
+        (new Dispatcher(new ResponseFactory()))->handle(new DummyServerRequest());
     }
 
     public function testAdapterRequiresAHarmonyPipeline(): void
@@ -134,7 +161,7 @@ class DispatcherMiddlewareTest extends TestCase
         $this->expectException(DispatcherException::class);
         $this->expectExceptionMessage("must resolve to a callable action");
 
-        (new DispatcherMiddleware())->process($request, new Harmony($request, new DummyResponse()));
+        (new DispatcherMiddleware())->process($request, new Harmony(new ResponseFactory()));
     }
 
     public function testMissingControllerPreservesContainerException(): void
@@ -142,7 +169,7 @@ class DispatcherMiddlewareTest extends TestCase
         $request = (new DummyServerRequest())->withAttribute("__action", ["missing", "action"]);
 
         try {
-            (new DispatcherMiddleware())->process($request, new Harmony($request, new DummyResponse()));
+            (new DispatcherMiddleware())->process($request, new Harmony(new ResponseFactory()));
             self::fail("Expected a dispatcher exception.");
         } catch (DispatcherException $exception) {
             self::assertInstanceOf(BasicContainerNotFoundException::class, $exception->getPrevious());
@@ -157,7 +184,7 @@ class DispatcherMiddlewareTest extends TestCase
         $this->expectException(DispatcherException::class);
         $this->expectExceptionMessage("The dispatched action must return a PSR-7 response.");
 
-        $middleware->process($request, new Harmony($request, new DummyResponse()));
+        $middleware->process($request, new Harmony(new ResponseFactory()));
     }
 
     public function testDispatchArrayCallable(): void
@@ -168,7 +195,7 @@ class DispatcherMiddlewareTest extends TestCase
 
         $this->expectException(TestException::class);
 
-        $middleware->process($request, new Harmony($request, new DummyResponse()));
+        $middleware->process($request, new Harmony(new ResponseFactory()));
     }
 
     public function testDispatchAnonymousFunction(): void
@@ -182,7 +209,7 @@ class DispatcherMiddlewareTest extends TestCase
 
         $this->expectException(TestException::class);
 
-        $middleware->process($request, new Harmony($request, new DummyResponse()));
+        $middleware->process($request, new Harmony(new ResponseFactory()));
     }
 
     public function testDispatchInvokableClass(): void
@@ -193,7 +220,7 @@ class DispatcherMiddlewareTest extends TestCase
 
         $this->expectException(TestException::class);
 
-        $middleware->process($request, new Harmony($request, new DummyResponse()));
+        $middleware->process($request, new Harmony(new ResponseFactory()));
     }
 
     public function testGetContainer(): void
@@ -203,15 +230,6 @@ class DispatcherMiddlewareTest extends TestCase
         $container = $middleware->getContainer();
 
         $this->assertInstanceOf(BasicContainer::class, $container);
-    }
-
-    public function testSetContainer(): void
-    {
-        $middleware = new DispatcherMiddleware();
-
-        $middleware->setContainer(new BasicContainer());
-
-        $this->assertInstanceOf(BasicContainer::class, $middleware->getContainer());
     }
 
     public function testGetDefaultHandlerAttribute(): void
@@ -225,9 +243,7 @@ class DispatcherMiddlewareTest extends TestCase
 
     public function testGetHandlerAttribute(): void
     {
-        $middleware = new DispatcherMiddleware();
-
-        $middleware->setActionAttributeName("action");
+        $middleware = new DispatcherMiddleware(actionAttributeName: "action");
 
         $this->assertSame("action", $middleware->getActionAttributeName());
     }
@@ -235,11 +251,8 @@ class DispatcherMiddlewareTest extends TestCase
     /**
      * @param callable(ServerRequestInterface, ResponseInterface): ResponseInterface $callable
      */
-    protected function createHarmonyWithAction(callable $callable, string $attributeName = "__action"): Harmony
+    private function createRequestWithAction(callable $callable): ServerRequestInterface
     {
-        $request = new DummyServerRequest();
-        $request = $request->withAttribute($attributeName, $callable);
-
-        return new Harmony($request, new DummyResponse());
+        return (new DummyServerRequest())->withAttribute("__action", $callable);
     }
 }
