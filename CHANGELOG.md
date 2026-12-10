@@ -18,6 +18,7 @@ DEPRECATED:
 FIXED:
 
 - Restart the middleware pipeline for each request. `getRequest()` on the original instance retains the configured request.
+- Throw `DispatcherException` for malformed actions, missing services and non-callable controllers.
 
 ## 8.1.0 - 2024-10-01
 

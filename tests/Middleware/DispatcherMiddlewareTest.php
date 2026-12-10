@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Tests\Middleware;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use stdClass;
 use WoohooLabs\Harmony\Container\BasicContainer;
+use WoohooLabs\Harmony\Container\BasicContainerNotFoundException;
 use WoohooLabs\Harmony\Exception\DispatcherException;
 use WoohooLabs\Harmony\Harmony;
 use WoohooLabs\Harmony\Middleware\DispatcherMiddleware;
@@ -65,6 +68,35 @@ class DispatcherMiddlewareTest extends TestCase
                 }
             }
         );
+    }
+
+    #[TestWith([123])]
+    #[TestWith([stdClass::class])]
+    #[TestWith([[]])]
+    #[TestWith([[ExceptionController::class]])]
+    #[TestWith([[1 => "dummyAction", 2 => ExceptionController::class]])]
+    #[TestWith([[ExceptionController::class, "dummyAction", "extra"]])]
+    #[TestWith([[ExceptionController::class, "unknown"]])]
+    #[TestWith([[ExceptionController::class, 42]])]
+    public function testInvalidActionThrowsDispatcherException(mixed $action): void
+    {
+        $request = (new DummyServerRequest())->withAttribute("__action", $action);
+        $this->expectException(DispatcherException::class);
+        $this->expectExceptionMessage("must resolve to a callable action");
+
+        (new DispatcherMiddleware())->process($request, new Harmony($request, new DummyResponse()));
+    }
+
+    public function testMissingControllerPreservesContainerException(): void
+    {
+        $request = (new DummyServerRequest())->withAttribute("__action", ["missing", "action"]);
+
+        try {
+            (new DispatcherMiddleware())->process($request, new Harmony($request, new DummyResponse()));
+            self::fail("Expected a dispatcher exception.");
+        } catch (DispatcherException $exception) {
+            self::assertInstanceOf(BasicContainerNotFoundException::class, $exception->getPrevious());
+        }
     }
 
     public function testExceptionWhenActionDoesNotReturnAResponse(): void
