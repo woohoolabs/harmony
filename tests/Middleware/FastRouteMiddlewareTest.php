@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace WoohooLabs\Harmony\Tests\Middleware;
 
 use FastRoute\Dispatcher;
+use FastRoute\RouteCollector;
+use Laminas\Diactoros\Response;
 use Laminas\Diactoros\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use WoohooLabs\Harmony\Examples\Middleware\ExceptionHandlerMiddleware;
 use WoohooLabs\Harmony\Exception\FastRouteException;
 use WoohooLabs\Harmony\Exception\MethodNotAllowed;
 use WoohooLabs\Harmony\Exception\RouteNotFound;
@@ -19,6 +22,8 @@ use WoohooLabs\Harmony\Tests\Utils\Controller\DummyController;
 use WoohooLabs\Harmony\Tests\Utils\FastRoute\StubDispatcher;
 use WoohooLabs\Harmony\Tests\Utils\Psr7\DummyResponse;
 use WoohooLabs\Harmony\Tests\Utils\Psr7\DummyServerRequest;
+
+use function FastRoute\simpleDispatcher;
 
 class FastRouteMiddlewareTest extends TestCase
 {
@@ -72,7 +77,28 @@ class FastRouteMiddlewareTest extends TestCase
             $this->fail("Expected a disallowed method.");
         } catch (MethodNotAllowed $exception) {
             $this->assertSame("POST", $exception->getMethod());
+            $this->assertSame(["GET"], $exception->getAllowedMethods());
         }
+    }
+
+    public function testExampleDistinguishesMissingRoutesFromDisallowedMethods(): void
+    {
+        $router = simpleDispatcher(static function (RouteCollector $routes): void {
+            $routes->addRoute(["POST", "PUT"], "/users", [DummyController::class, "dummyAction"]);
+        });
+        $request = new ServerRequest([], [], "/users", "GET");
+        $harmony = new Harmony($request, new Response());
+        $harmony->addMiddleware(new ExceptionHandlerMiddleware(new Response()));
+        $harmony->addMiddleware(new FastRouteMiddleware($router));
+
+        $disallowed = $harmony->run();
+        $missing = $harmony->handle(new ServerRequest([], [], "/missing", "GET"));
+
+        self::assertSame(405, $disallowed->getStatusCode());
+        self::assertSame("POST, PUT", $disallowed->getHeaderLine("Allow"));
+        self::assertSame(404, $missing->getStatusCode());
+        self::assertFalse($missing->hasHeader("Allow"));
+        self::assertStringNotContainsString("404", (string) $disallowed->getBody());
     }
 
     public function testProcessWhenNull(): void

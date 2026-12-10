@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Examples\Middleware;
 
+use Laminas\Diactoros\Stream;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
@@ -11,6 +12,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Throwable;
 use WoohooLabs\Harmony\Exception\MethodNotAllowed;
 use WoohooLabs\Harmony\Exception\RouteNotFound;
+
+use function implode;
 
 final class ExceptionHandlerMiddleware implements MiddlewareInterface
 {
@@ -25,28 +28,22 @@ final class ExceptionHandlerMiddleware implements MiddlewareInterface
     {
         try {
             return $handler->handle($request);
-        } catch (RouteNotFound | MethodNotAllowed) {
-            return $this->handleNotFound();
-        } catch (Throwable $exception) {
-            return $this->handleThrowable($exception);
+        } catch (RouteNotFound) {
+            return $this->error(404, "Page not found");
+        } catch (MethodNotAllowed $exception) {
+            return $this->error(405, "Method not allowed")
+                ->withHeader("Allow", implode(", ", $exception->getAllowedMethods()));
+        } catch (Throwable) {
+            return $this->error(500, "Internal server error");
         }
     }
 
-    private function handleNotFound(): ResponseInterface
+    private function error(int $status, string $message): ResponseInterface
     {
-        $response = $this->errorResponsePrototype->withStatus(404);
+        $body = new Stream("php://temp", "wb+");
+        $body->write("<h1>Error $status</h1><p>$message</p>");
+        $body->rewind();
 
-        $response->getBody()->write("<h1>Error 404</h1> <p>Page was not found!</p>");
-
-        return $response;
-    }
-
-    private function handleThrowable(Throwable $exception): ResponseInterface
-    {
-        $response = $this->errorResponsePrototype->withStatus(500);
-
-        $response->getBody()->write("<h1>Error 500</h1> <p>Error message: " . $exception->getMessage() . "</p>");
-
-        return $response;
+        return $this->errorResponsePrototype->withStatus($status)->withBody($body);
     }
 }

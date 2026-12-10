@@ -8,16 +8,26 @@ use Exception;
 
 class MethodNotAllowed extends Exception
 {
-    protected string $method;
-
-    public function __construct(string $method)
-    {
-        $this->method = $method;
+    /**
+     * @param list<string> $allowedMethods
+     */
+    public function __construct(
+        protected string $method,
+        private readonly array $allowedMethods = []
+    ) {
         parent::__construct("Method '" . $method . "' is not allowed!");
     }
 
     public function getMethod(): string
     {
         return $this->method;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getAllowedMethods(): array
+    {
+        return $this->allowedMethods;
     }
 }

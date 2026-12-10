@@ -18,6 +18,7 @@ DEPRECATED:
 
 FIXED:
 
+- Preserve FastRoute’s allowed methods in `MethodNotAllowed` and send a 405 response with `Allow` in the example.
 - Skip controller dispatch when middleware returns early, even when registered after `DispatcherMiddleware`.
 - Restart the middleware pipeline for each request. `getRequest()` on the original instance retains the configured request.
 - Throw `DispatcherException` for malformed actions, missing services and non-callable controllers.

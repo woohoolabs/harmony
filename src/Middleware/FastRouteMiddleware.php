@@ -65,7 +65,9 @@ class FastRouteMiddleware implements MiddlewareInterface
             throw $this->createFastRouteException();
         }
 
-        /** @var array{0: int, 1: mixed, 2: array<string, string>} $route */
+        /**
+         * @var array{Dispatcher::NOT_FOUND}|array{Dispatcher::METHOD_NOT_ALLOWED, list<string>}|array{Dispatcher::FOUND, mixed, array<string, string>} $route
+         */
         $route = $this->fastRoute->dispatch($request->getMethod(), $request->getUri()->getPath());
 
         if ($route[0] === Dispatcher::NOT_FOUND) {
@@ -73,7 +75,7 @@ class FastRouteMiddleware implements MiddlewareInterface
         }
 
         if ($route[0] === Dispatcher::METHOD_NOT_ALLOWED) {
-            throw new MethodNotAllowed($request->getMethod());
+            throw new MethodNotAllowed($request->getMethod(), $route[1]);
         }
 
         foreach ($route[2] as $name => $value) {
