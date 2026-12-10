@@ -1,165 +1,80 @@
-name: "Continuous Integration"
+name: Continuous Integration
 
 on:
-  - pull_request
-  - push
+  push:
+    branches:
+      - master
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  coding-standards:
-    name: "Coding Standards"
-
+  tests:
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.3", "8.4", "8.5", "8.6"]
+        dependencies: [lowest, highest]
     steps:
-      - name: "Checkout"
-        uses: actions/checkout@master
-
-      - name: "Install PHP 8.3"
-        uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.3"
-          extensions: mbstring, xml
-          coverage: none
+          php-version: "${{ matrix.php }}"
           tools: composer:v2
+          coverage: none
+      - name: Resolve dependencies
+        run: |
+          case "${{ matrix.php }}" in
+            8.2) phpunit='^11.5.55' ;;
+            8.3) phpunit='^12.5' ;;
+            *) phpunit='^13.0' ;;
+          esac
+          composer update --no-interaction --prefer-dist --with "phpunit/phpunit:$phpunit" ${{ matrix.dependencies == 'lowest' && '--prefer-lowest' || '' }}
+      - run: vendor/bin/phpunit
 
-      - name: "Validate composer.json"
-        run: composer validate --strict
-
-      - name: "Determine Composer cache directory"
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-      - name: "Cache dependencies"
-        uses: actions/cache@v3
+  coding-standards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
         with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: "Install dependencies with composer"
-        run: composer install --no-interaction --no-progress
-
-      - name: "Run PHP CodeSniffer"
-        run: vendor/bin/phpcs
+          php-version: "8.5"
+          tools: composer:v2
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist
+      - run: vendor/bin/phpcs
 
   static-code-analysis:
-    name: "Static Code Analysis"
-
     runs-on: ubuntu-latest
-
     steps:
-      - name: "Checkout"
-        uses: actions/checkout@master
-
-      - name: "Install PHP 8.3"
-        uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.3"
-          extensions: mbstring, xml
+          php-version: "8.5"
+          tools: composer:v2
           coverage: none
-          tools: composer:v2
-
-      - name: "Determine Composer cache directory"
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-      - name: "Cache dependencies"
-        uses: actions/cache@v3
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: "Install dependencies with composer"
-        run: composer install --no-interaction --no-progress --no-plugins
-
-      - name: "Run phpstan/phpstan"
-        run: vendor/bin/phpstan analyse --level max src tests
-
-  tests:
-    name: "Tests"
-
-    runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        php-versions:
-          - "8.2"
-          - "8.3"
-
-        dependencies:
-          - lowest
-          - highest
-
-    steps:
-      - name: "Checkout"
-        uses: actions/checkout@master
-
-      - name: "Install PHP ${{ matrix.php-versions }}"
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: "${{ matrix.php-versions }}"
-          extensions: mbstring, xml
-          tools: composer:v2
-
-      - name: "Determine Composer cache directory"
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-      - name: "Cache dependencies"
-        uses: actions/cache@v3
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: "Install lowest dependencies with composer"
-        if: matrix.dependencies == 'lowest'
-        run: composer update --no-interaction --no-progress --no-plugins --prefer-lowest --ignore-platform-reqs
-
-      - name: "Install highest dependencies with composer"
-        if: matrix.dependencies == 'highest'
-        run: composer update --no-interaction --no-progress --no-plugins --ignore-platform-reqs
-
-      - name: "Run unit tests"
-        run: vendor/bin/phpunit
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer phpstan
 
   code-coverage:
-    name: "Code Coverage"
-
     runs-on: ubuntu-latest
-
     steps:
-      - name: "Checkout"
-        uses: actions/checkout@master
-
-      - name: "Install PHP 8.3"
-        uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.3"
-          extensions: mbstring, xml
-          coverage: xdebug:v3
+          php-version: "8.5"
           tools: composer:v2
-
-      - name: "Determine Composer cache directory"
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-      - name: "Cache dependencies"
-        uses: actions/cache@v3
+          coverage: xdebug
+      - run: composer install --no-interaction --prefer-dist
+      - run: vendor/bin/phpunit --coverage-filter src --coverage-clover=build/logs/clover.xml
+      - uses: codecov/codecov-action@v5
         with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: "Install dependencies with composer"
-        run: composer install --no-interaction --no-progress --no-plugins
-
-      - name: "Collect code coverage with Xdebug and phpunit/phpunit"
-        run: vendor/bin/phpunit --coverage-clover=build/logs/clover.xml
-
-      - name: "Download code coverage uploader for Codecov.io"
-        run: curl -s https://codecov.io/bash -o codecov
-
-      - name: "Send code coverage report to Codecov.io"
-        run: bash codecov -t ${{ secrets.CODECOV_TOKEN }}
+          files: build/logs/clover.xml
+          token: ${{ secrets.CODECOV_TOKEN }}

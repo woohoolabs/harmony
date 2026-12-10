@@ -25,7 +25,7 @@ final class ExceptionHandlerMiddleware implements MiddlewareInterface
     {
         try {
             return $handler->handle($request);
-        } catch (RouteNotFound | MethodNotAllowed $exception) {
+        } catch (RouteNotFound | MethodNotAllowed) {
             return $this->handleNotFound();
         } catch (Throwable $exception) {
             return $this->handleThrowable($exception);

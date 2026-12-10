@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Tests\Condition;
 
-use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
@@ -45,12 +44,10 @@ class PathPrefixConditionTest extends TestCase
 
     private function createRequestWithPath(string $path): ServerRequestInterface
     {
-        /** @var UriInterface|MockObject $uri */
-        $uri = $this->getMockBuilder(UriInterface::class)->getMock();
+        $uri = $this->createStub(UriInterface::class);
         $uri->method("getPath")->willReturn($path);
 
-        /** @var ServerRequestInterface|MockObject $request */
-        $request = $this->getMockBuilder(ServerRequestInterface::class)->getMock();
+        $request = $this->createStub(ServerRequestInterface::class);
         $request->method("getUri")->willReturn($uri);
 
         return $request;

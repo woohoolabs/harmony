@@ -36,7 +36,7 @@ class HarmonyTest extends TestCase
         $response = $harmony->run();
 
         $this->assertEquals(["dummy"], $response->getHeader("dummy"));
-        $this->assertEquals(500, $response->getStatusCode());
+        $this->assertSame(500, $response->getStatusCode());
     }
 
     public function testInvokeAllMiddleware(): void
@@ -49,7 +49,7 @@ class HarmonyTest extends TestCase
         $response = $harmony->run();
 
         $this->assertEquals(["dummy"], $response->getHeader("dummy"));
-        $this->assertEquals(500, $response->getStatusCode());
+        $this->assertSame(500, $response->getStatusCode());
     }
 
     public function testReturnAfterSecondMiddleware(): void
@@ -61,7 +61,7 @@ class HarmonyTest extends TestCase
 
         $response = $harmony->run();
 
-        $this->assertEquals(500, $response->getStatusCode());
+        $this->assertSame(500, $response->getStatusCode());
     }
 
     public function testReturnResponseWhenConditionIsInvolved(): void

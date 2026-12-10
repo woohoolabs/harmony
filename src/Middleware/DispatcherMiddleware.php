@@ -55,6 +55,10 @@ class DispatcherMiddleware implements MiddlewareInterface
             }
         }
 
+        if (!$response instanceof ResponseInterface) {
+            throw new DispatcherException("The dispatched action must return a PSR-7 response.");
+        }
+
         return $response;
     }
 
