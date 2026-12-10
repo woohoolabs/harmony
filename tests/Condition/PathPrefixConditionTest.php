@@ -44,10 +44,10 @@ class PathPrefixConditionTest extends TestCase
 
     private function createRequestWithPath(string $path): ServerRequestInterface
     {
-        $uri = $this->createStub(UriInterface::class);
+        $uri = self::createStub(UriInterface::class);
         $uri->method("getPath")->willReturn($path);
 
-        $request = $this->createStub(ServerRequestInterface::class);
+        $request = self::createStub(ServerRequestInterface::class);
         $request->method("getUri")->willReturn($uri);
 
         return $request;

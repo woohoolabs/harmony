@@ -33,7 +33,7 @@ class HttpMethodConditionTest extends TestCase
 
     private function createRequestWithMethod(string $method): ServerRequestInterface
     {
-        $request = $this->createStub(ServerRequestInterface::class);
+        $request = self::createStub(ServerRequestInterface::class);
         $request->method("getMethod")->willReturn($method);
 
         return $request;

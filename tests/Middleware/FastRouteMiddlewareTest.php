@@ -61,7 +61,7 @@ class FastRouteMiddlewareTest extends TestCase
 
         try {
             $middleware->process(new ServerRequest([], [], "/missing", "GET"), $harmony);
-            $this->fail("Expected a missing route.");
+            self::fail("Expected a missing route.");
         } catch (RouteNotFound $exception) {
             $this->assertSame("/missing", $exception->getRoute());
         }
@@ -74,7 +74,7 @@ class FastRouteMiddlewareTest extends TestCase
 
         try {
             $middleware->process(new ServerRequest([], [], "/users", "POST"), $harmony);
-            $this->fail("Expected a disallowed method.");
+            self::fail("Expected a disallowed method.");
         } catch (MethodNotAllowed $exception) {
             $this->assertSame("POST", $exception->getMethod());
             $this->assertSame(["GET"], $exception->getAllowedMethods());
