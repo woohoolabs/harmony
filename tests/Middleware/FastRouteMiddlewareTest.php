@@ -7,6 +7,9 @@ namespace WoohooLabs\Harmony\Tests\Middleware;
 use FastRoute\Dispatcher;
 use Laminas\Diactoros\ServerRequest;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use WoohooLabs\Harmony\Exception\FastRouteException;
 use WoohooLabs\Harmony\Exception\MethodNotAllowed;
 use WoohooLabs\Harmony\Exception\RouteNotFound;
@@ -84,37 +87,53 @@ class FastRouteMiddlewareTest extends TestCase
 
     public function testProcess(): void
     {
-        $harmony = $this->createHarmony();
         $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::FOUND, [DummyController::class, "dummyAction"], []]));
 
-        $middleware->process($harmony->getRequest(), $harmony);
+        $request = $this->route($middleware);
 
-        $this->assertEquals([DummyController::class, "dummyAction"], $harmony->getRequest()->getAttribute("__action"));
+        $this->assertEquals([DummyController::class, "dummyAction"], $request->getAttribute("__action"));
     }
 
     public function testCustomActionAttributeIsUsedWhenRouting(): void
     {
-        $harmony = $this->createHarmony();
         $action = [DummyController::class, "dummyAction"];
         $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::FOUND, $action, []]));
         $middleware->setActionAttributeName("handler");
 
-        $middleware->process($harmony->getRequest(), $harmony);
+        $request = $this->route($middleware);
 
         $this->assertSame("handler", $middleware->getActionAttributeName());
-        $this->assertSame($action, $harmony->getRequest()->getAttribute("handler"));
-        $this->assertNull($harmony->getRequest()->getAttribute("__action"));
+        $this->assertSame($action, $request->getAttribute("handler"));
+        $this->assertNull($request->getAttribute("__action"));
     }
 
     public function testProcessAttributesPassed(): void
     {
-        $harmony = $this->createHarmony();
         $middleware = new FastRouteMiddleware(new StubDispatcher([Dispatcher::FOUND, ["", ""], ["arg1" => "val1", "arg2" => "val2"]]));
 
-        $middleware->process($harmony->getRequest(), $harmony);
+        $request = $this->route($middleware);
 
-        $this->assertEquals("val1", $harmony->getRequest()->getAttribute("arg1"));
-        $this->assertEquals("val2", $harmony->getRequest()->getAttribute("arg2"));
+        $this->assertEquals("val1", $request->getAttribute("arg1"));
+        $this->assertEquals("val2", $request->getAttribute("arg2"));
+    }
+
+    private function route(FastRouteMiddleware $middleware): ServerRequestInterface
+    {
+        $handler = new class implements RequestHandlerInterface {
+            public ?ServerRequestInterface $request = null;
+
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                $this->request = $request;
+
+                return new DummyResponse();
+            }
+        };
+        $middleware->process(new DummyServerRequest(), $handler);
+
+        self::assertNotNull($handler->request);
+
+        return $handler->request;
     }
 
     private function createHarmony(): Harmony

@@ -4,7 +4,14 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony\Tests;
 
+use Laminas\Diactoros\Response;
+use Laminas\Diactoros\ServerRequest;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\MiddlewareInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+use WoohooLabs\Harmony\Condition\HttpMethodCondition;
 use WoohooLabs\Harmony\Harmony;
 use WoohooLabs\Harmony\Tests\Utils\Condition\StubCondition;
 use WoohooLabs\Harmony\Tests\Utils\Middleware\ExceptionMiddleware;
@@ -24,6 +31,43 @@ class HarmonyTest extends TestCase
         $request = $harmony->getRequest();
 
         $this->assertInstanceOf(DummyServerRequest::class, $request);
+    }
+
+    public function testRepeatedRequestsStartWithTheFirstMiddleware(): void
+    {
+        $original = new ServerRequest([], [], "/", "GET");
+        $harmony = new Harmony($original, new Response());
+        $harmony->addCondition(
+            new HttpMethodCondition(["GET"]),
+            static fn (Harmony $branch): Harmony => $branch->addMiddleware(new InternalServerErrorMiddleware(new Response()))
+        );
+
+        $this->assertSame(500, $harmony->run()->getStatusCode());
+        $this->assertSame(500, $harmony->handle($original)->getStatusCode());
+        $this->assertSame(200, $harmony->handle($original->withMethod("POST"))->getStatusCode());
+        $this->assertSame($original, $harmony->getRequest());
+        $this->assertSame(500, $harmony->run()->getStatusCode());
+    }
+
+    public function testResponseFactoryIsolatesMutableBodiesAcrossRequests(): void
+    {
+        $request = new ServerRequest();
+        $harmony = new Harmony($request, static fn (): ResponseInterface => new Response());
+        $harmony->addMiddleware(new class implements MiddlewareInterface {
+            public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
+            {
+                $response = $handler->handle($request);
+                $response->getBody()->write($request->getMethod());
+
+                return $response;
+            }
+        });
+
+        $first = $harmony->handle($request->withMethod("GET"));
+        $second = $harmony->handle($request->withMethod("POST"));
+
+        $this->assertSame("GET", (string) $first->getBody());
+        $this->assertSame("POST", (string) $second->getBody());
     }
 
     public function testRunAllMiddleware(): void

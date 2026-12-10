@@ -2,6 +2,7 @@
 
 ADDED:
 
+- Accept a response factory closure for a fresh PSR-7 body on each request.
 - Test on PHP 8.5 and 8.6 with PHPUnit 13.
 
 CHANGED:
@@ -14,6 +15,8 @@ REMOVED:
 DEPRECATED:
 
 FIXED:
+
+- Restart the middleware pipeline for each request. `getRequest()` on the original instance retains the configured request.
 
 ## 8.1.0 - 2024-10-01
 

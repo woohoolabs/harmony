@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WoohooLabs\Harmony;
 
+use Closure;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
@@ -20,12 +21,16 @@ use function count;
 class Harmony implements RequestHandlerInterface
 {
     protected ServerRequestInterface $request;
-    protected ResponseInterface $response;
+    /** @var ResponseInterface|Closure(): ResponseInterface */
+    protected ResponseInterface|Closure $response;
     /** @var array<int, array{id: string|null, condition?: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface}> */
     protected array $middleware = [];
     protected int $currentMiddleware = -1;
 
-    public function __construct(ServerRequestInterface $request, ResponseInterface $response)
+    /**
+     * @param ResponseInterface|Closure(): ResponseInterface $response Provide a factory for a fresh response body per request.
+     */
+    public function __construct(ServerRequestInterface $request, ResponseInterface|Closure $response)
     {
         $this->request = $request;
         $this->response = $response;
@@ -36,27 +41,24 @@ class Harmony implements RequestHandlerInterface
         return $this->handle($this->request);
     }
 
-    /**
-     * @internal
-     */
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $this->request = $request;
-        $this->currentMiddleware++;
+        // Each continuation owns its position, including when middleware retries a request.
+        $next = clone $this;
+        $next->request = $request;
+        $next->currentMiddleware++;
+        $next->response = $this->response instanceof Closure ? ($this->response)() : $this->response;
+        $entry = $next->middleware[$next->currentMiddleware] ?? null;
 
-        // Stop if there isn't any executable middleware remaining
-        if (array_key_exists($this->currentMiddleware, $this->middleware) === false) {
-            return $this->response;
+        if ($entry === null) {
+            return $next->response;
         }
 
-        // Execute the next condition or middleware
-        if (array_key_exists("condition", $this->middleware[$this->currentMiddleware])) {
-            $this->executeCondition($this->middleware[$this->currentMiddleware]);
-        } else {
-            $this->executeMiddleware($this->middleware[$this->currentMiddleware]);
+        if (array_key_exists("condition", $entry)) {
+            return $next->executeCondition($entry);
         }
 
-        return $this->response;
+        return $next->executeMiddleware($entry);
     }
 
     public function getRequest(): ServerRequestInterface
@@ -112,27 +114,26 @@ class Harmony implements RequestHandlerInterface
     /**
      * @param array{id: string|null, condition?: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface} $middlewareArray
      */
-    protected function executeMiddleware(array $middlewareArray): void
+    protected function executeMiddleware(array $middlewareArray): ResponseInterface
     {
         $middleware = $middlewareArray["middleware"] ?? null;
         assert($middleware !== null);
 
-        $this->response = $middleware->process($this->request, $this);
+        return $middleware->process($this->request, $this);
     }
 
     /**
      * @param array{id: string|null, condition: ConditionInterface, callback?: ConditionCallback, middleware?: MiddlewareInterface} $conditionArray
      */
-    protected function executeCondition(array $conditionArray): void
+    protected function executeCondition(array $conditionArray): ResponseInterface
     {
         $condition = $conditionArray["condition"];
         $callable = $conditionArray["callback"] ?? null;
         assert($callable !== null);
 
+        assert($this->response instanceof ResponseInterface);
         if ($condition->evaluate($this->request, $this->response) === false) {
-            $this->handle($this->request);
-
-            return;
+            return $this->handle($this->request);
         }
 
         //When the Condition evaluates to true: instantiate a new/branched Harmony instance to process the conditional Middleware
@@ -143,9 +144,7 @@ class Harmony implements RequestHandlerInterface
         for ($i = $this->currentMiddleware + 1; $i < count($this->middleware); $i++) {
             $harmony->middleware[] = $this->middleware[$i];
         }
-        $harmony->run();
 
-        $this->request = $harmony->request;
-        $this->response = $harmony->response;
+        return $harmony->run();
     }
 }
