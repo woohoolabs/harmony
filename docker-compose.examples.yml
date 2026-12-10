@@ -5,7 +5,7 @@ services:
         networks:
         - harmony-examples
         volumes:
-        - .:/var/www/
+        - .:/var/www:ro
         ports:
         - "$HOST_WEB_PORT:80"
         command: /var/www/build/nginx.sh
@@ -17,10 +17,11 @@ services:
     harmony-examples-php-fpm:
         container_name: harmony-examples-php-fpm
         image: php:8.5-fpm
+        working_dir: /var/www
         networks:
         - harmony-examples
         volumes:
-            - .:/var/www/
+            - .:/var/www:ro
 
 networks:
     harmony-examples:
